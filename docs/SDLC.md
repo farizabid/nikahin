@@ -17,10 +17,18 @@ Dokumen ini adalah kontrak kerja resmi yang wajib dipatuhi Main Agent (Orchestra
 
 ---
 
-## 2. Alur Status SDLC & Gerbang Kualitas
+## 2. Hierarki Tim, Alur Status SDLC & Gerbang Ketergantungan Ketat
+
+### Hierarki Proyek
+- **Main Agent = Project Lead** (pemimpin proyek, pengambil keputusan teknis/gate, dan satu-satunya penyinkron Notion). Seluruh subagent (`pm`, `lead`, `uiux`, `dev`, `qa`, `devops`) **tunduk pada Project Lead**.
+
+### Aturan Ketergantungan Hulu → Hilir (Wajib, Tanpa Terkecuali)
+1. **PM Gate Pertama (`WED-1` / setiap Story baru):** Semua fitur, FSD, Lean PRD, User Stories, dan **Acceptance Criteria (AC)** wajib turun dari **`pm`** dan disetujui user terlebih dahulu. Role lain **dilarang** mendefinisikan fitur, entitas domain, test case final, atau desain implementasi sendiri sebelum kontrak `pm` sah.
+2. **Design & Architecture Gate (Hanya setelah kontrak `pm` sah):** Baru setelah PRD/AC dari `pm` disetujui, **`lead`** (Arsitektur & Blueprint), **`uiux`** (Design System & Wireframe), dan **`qa`** (Test Case Matrix & Threat Model) boleh berjalan **paralel** dengan mengacu 1-ke-1 pada fitur & AC resmi dari `pm`.
+3. **Implementation Gate (`Ready` / DoR terpenuhi):** **`dev`** dan **`devops`** **dilarang mulai** sebelum Blueprint `lead`, kontrak UI `uiux`, dan Approval User di Checkpoint #1 selesai. Di fase `In Progress`, paralelisme hanya boleh dilakukan jika file ownership sudah dipisah eksplisit oleh Project Lead.
 
 ```text
-Backlog → Refining (PM) → Ready (Lead + User) → In Progress (UIUX/Dev/DevOps) → In QA (QA) → Lead Review (Lead) → Done
+Backlog → Refining (PM Only) → [User Approve PRD/AC] → Ready (Lead Blueprint + UIUX Spec + QA Plan → User Approve DoR) → In Progress (Dev/UIUX/DevOps) → In QA (QA) → Lead Review (Lead) → Done
 ```
 
 | Status | Pemilik Fase | Aksi Wajib | Syarat Keluar |

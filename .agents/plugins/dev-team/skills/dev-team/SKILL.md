@@ -12,10 +12,14 @@ description: >-
 
 Skill ini mengorkestrasi tim multi-role (`pm`, `lead`, `uiux`, `dev`, `qa`, `devops`) dengan **Main Agent berperan sebagai Orchestrator**.
 
-## 1. Aturan Aktivasi (Strict Opt-In)
+## 1. Aturan Aktivasi, Hierarki & Gate Hulu → Hilir
 - **Hanya aktif** saat user secara eksplisit meminta mode tim atau memanggil role tertentu.
-- Jangan aktifkan untuk pertanyaan biasa atau task harian tanpa permintaan eksplisit user.
-- Saat aktif, jangan menduplikasi pekerjaan subagent di agent utama; fokus sebagai Orchestrator (pilih track, siapkan brief ringkas, jaga checkpoint, dan gabungkan laporan akhir).
+- **Hierarki Mutlak:** Main Agent berperan sebagai **Project Lead** (pemimpin proyek & gatekeeper). Seluruh subagent (`pm`, `lead`, `uiux`, `dev`, `qa`, `devops`) tunduk pada arahan Project Lead.
+- **Strict PM-First Gate (Dilarang Mendahului):**
+  - Semua fitur, FSD/PRD, User Stories, dan **Acceptance Criteria (AC)** wajib turun resmi dari **`pm`** dan disetujui user terlebih dahulu.
+  - **`dev`, `devops`, `qa`, `uiux`, dan `lead` dilarang** mendefinisikan fitur/entitas/AC sendiri sebelum output `pm` disahkan.
+  - Paralelisme **hanya boleh** dilakukan antar role pada fase yang dependensi hulunya sudah sah (mis. `lead` + `uiux` + `qa` paralel *setelah* PRD/AC `pm` disetujui; `dev` + `uiux` + `devops` paralel *setelah* Blueprint `lead` & DoR disetujui).
+- Jangan menduplikasi pekerjaan subagent di agent utama; fokus sebagai Project Lead (jaga urutan gate, siapkan brief berbasis kontrak hulu yang sah, sinkron Notion, dan gabungkan laporan akhir).
 
 ## 2. Roster Role & Kapan Dipakai
 
