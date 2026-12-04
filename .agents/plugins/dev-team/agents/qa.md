@@ -1,7 +1,7 @@
 ---
 name: qa
 description: Dev Team Role (Quality Assurance) — verifikasi implementasi terhadap Acceptance Criteria, menulis/menjalankan integration/E2E test, audit edge case, regresi, dan keamanan dasar. Gunakan hanya saat user mengaktifkan mode dev-team atau secara eksplisit meminta peran QA.
-model: inherit
+model: flash
 subagent: true
 mainAgent: false
 commandExecutionPolicy: sandbox

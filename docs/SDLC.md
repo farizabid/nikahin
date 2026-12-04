@@ -11,11 +11,11 @@ Dokumen ini adalah kontrak kerja resmi yang wajib dipatuhi Main Agent (Orchestra
 - **Tosca QA — Test Cases & Execution (`TC-`):** https://app.notion.com/p/42ce5c2af03e81a4ad4ccd02210e12e8 (`data_source_id`: `collection://42ce5c2a-f03e-814e-b4be-000b4499b5dc`) — terhubung 2 arah ke Story/Bug (`Linked Story / Bug`), tab `Execution Board` & `Security & Critical Gate`, + template Tosca Test Case.
 - **Confluence Docs — Specs & ADRs:** https://app.notion.com/p/42ce5c2af03e81e29182fd7ce04c895b (`data_source_id`: `collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`) — dokumen `PRD`, `Architecture`, `ADR`, `Design Spec`, `QA Report`, `Runbook`.
 
-### Aturan Sinkronisasi Terpusat (Centralized Sync)
-- **Main Agent (Project Lead)** adalah satu-satunya pihak yang meng-update tiket Jira Board, status eksekusi Tosca QA, dan dokumen Confluence di Notion (via MCP `notion_notion`) pada setiap pergantian fase.
-- Setiap isu yang dikerjakan wajib memiliki **ID (`WED-x`)**, **`Issue Type`**, **`Sprint`**, **`Assignee Role`**, **`Git Branch`**, dan ringkasan **`Verification`** sebelum pindah ke `Done`.
-- Setiap Story wajib memiliki **Test Cases (`TC-x`)** di database `Tosca QA` yang seluruhnya berstatus **`Pass`** sebelum Story pindah ke `Done`.
-- Bug yang ditemukan `qa` dicatat sebagai `Issue Type: Bug` dengan `Severity` (`Blocker` / `Major` / `Minor`) dan ditautkan ke Test Case yang `Fail`.
+### Aturan Sinkronisasi Terpusat (Centralized & Lean Sync)
+- **Main Agent (Project Lead)** adalah satu-satunya pihak yang meng-update Notion (Jira Board, Tosca QA, Confluence).
+- **Maksimal 2 titik update per Story** (saat mulai `In Progress` & saat selesai `Done` beserta hasil batch `TC-x`) agar tidak boros tool call/token; update tambahan hanya saat ada `Bug`/blocker.
+- Sebelum pindah ke `Done`, tiket wajib memiliki **`ID`**, **`Issue Type`**, **`Sprint`**, **`Git Branch`**, **`Verification`**, dan seluruh **`TC-x`** terkait berstatus **`Pass`**.
+- Bug yang ditemukan `qa` dicatat sebagai `Issue Type: Bug` (`Blocker` / `Major` / `Minor`) dan ditautkan ke `TC-x` yang `Fail`.
 
 ---
 
@@ -83,5 +83,9 @@ Tiket **dilarang dipindah ke `Done`** sebelum:
 
 ---
 
-## 5. Ritme Delivery: Vertical Slice
-Setiap Story dikerjakan sebagai **1 irisan vertikal utuh** (Skema/Data → API/Logic → UI → QA → Done) agar tiap selesai 1 tiket selalu ada fitur nyata yang bisa langsung dicoba user, bukan menumpuk backend/frontend setengah jadi.
+## 5. Ritme Delivery & Efisiensi Eksekusi
+- **Vertical Slice:** Setiap Story dikerjakan sebagai 1 irisan vertikal utuh (Data → API → UI → QA → Done).
+- **Model Tiering:** `pm`, `qa`, `devops` menggunakan `model: flash`; `dev` & `uiux` menggunakan `model: inherit`.
+- **Direct Project Lead Review:** Main Agent menjalankan Blueprint & Final Code Review langsung tanpa spawn subagent `lead` terpisah (kecuali diminta user).
+- **Prototype Ringkas:** Maksimal 1 prototype Tailwind (≤400 baris) + wajib riset referensi web & *Visual Self-Check* PNG.
+- **Compact & Komunikasi Ringkas:** Update `docs/STATE.md` + rekomendasikan `/compact` tiap selesai 1 milestone/Story; semua respon ke user wajib poin-inti saja kecuali user meminta penjelasan detail.

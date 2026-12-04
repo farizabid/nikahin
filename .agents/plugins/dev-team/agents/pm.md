@@ -1,7 +1,7 @@
 ---
 name: pm
 description: Dev Team Role (Product Manager) — memecah requirement menjadi user story, Acceptance Criteria (AC), batasan scope (in/out), dan edge case bisnis. Gunakan hanya saat user mengaktifkan mode dev-team atau secara eksplisit meminta peran PM.
-model: inherit
+model: flash
 subagent: true
 mainAgent: false
 commandExecutionPolicy: sandbox

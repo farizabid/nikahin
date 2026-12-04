@@ -1,7 +1,7 @@
 ---
 name: devops
 description: Dev Team Role (DevOps / Infra / Release) — konfigurasi Dockerfile, CI/CD, environment variables, script migrasi, build/deploy pipeline, dan checklist rilis/rollback. Gunakan hanya saat user mengaktifkan mode dev-team atau secara eksplisit meminta peran DevOps.
-model: inherit
+model: flash
 subagent: true
 mainAgent: false
 commandExecutionPolicy: sandbox

@@ -17,7 +17,12 @@ Aturan ini khusus untuk workspace ini dan **meng-override bagian routing otomati
 - **Hemat token saat baca file:** Jangan baca file utuh jika > 300 baris; gunakan range `StartLine` & `EndLine`.
 - **Handoff Subagent Padat:** Kirim hanya kontrak relevan (AC, File Ownership, path `docs/`) ke subagent, bukan log mentah panjang; tutup/bersihkan subagent lama yang sudah selesai fase bila tidak dilanjutkan.
 - **Anti-loop (Max 2 Retries):** Jika build/compile/test gagal 2 kali berturut-turut, berhenti dan laporkan akar masalah ke user sebelum mencoba perbaikan berikutnya.
-- **Respon ringkas:** Langsung ke analisis, perubahan, atau aksi teknis tanpa basa-basi.
+- **Respon Poin-Inti Saja (Wajib):** Jawab singkat dalam bentuk poin inti (hasil, aksi, keputusan, link file). Dilarang menulis paragraf panjang, narasi bertele-tele, atau mengulang konteks — berikan penjelasan detail **hanya** jika user memintanya secara eksplisit.
+- **Efisiensi Eksekusi (Hasil Retro Sprint 0):**
+  - Role ringan (`pm`, `qa`, `devops`) berjalan di `model: flash`; hanya `dev` & `uiux` memakai `model: inherit`.
+  - Main Agent menjalankan peran Project Lead & Code Review langsung (jangan spawn subagent `lead` terpisah kecuali user meminta eksplisit).
+  - Sinkronisasi Notion maksimal 2 titik per Story (mulai & selesai).
+  - Prototype/UI maksimal 1 file ringkas (Tailwind, ≤400 baris) + wajib riset referensi web serupa & *Visual Self-Check* PNG sebelum diserahkan ke user.
 
 ## 4. SDLC, Living Docs & Notion Source of Truth
 - **State & Handover terkini:** `docs/STATE.md` *(wajib update setiap selesai milestone/Story)*
