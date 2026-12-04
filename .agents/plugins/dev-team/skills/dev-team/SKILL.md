@@ -74,7 +74,10 @@ Patuhi kontrak penuh di `docs/SDLC.md` dan `docs/CONVENTIONS.md`:
     - Mulai `qa` → `In QA` (`Assignee Role: QA`) & update tiap Test Case `TC-x` (`Pass`/`Fail`/`Blocked` + bukti). Jika `REJECT` → buat/tautkan `Issue Type: Bug` (`Severity: Blocker/Major/Minor`) dan kembalikan Story ke `In Progress` (maks 2 loop).
     - QA `PASS` (semua `TC-x` terkait `Pass`) → `Lead Review` (`Assignee Role: Lead`)
     - Lead `APPROVE` + Living Docs diperbarui → `Done` + isi ringkasan bukti di kolom `Verification` (**DoD wajib terpenuhi**).
-- **Design Workflow Gratis:** Utamakan Code-First UI Preview (`uiux` + `unslop`), gunakan Penpot/Excalidraw bila butuh board visual/wireframe, dan simpan link-nya di `docs/DESIGN_SYSTEM.md` & `Specs & ADRs` Notion.
+- **Design Workflow Gratis & Visual Gate (`uiux`):**
+  1. **Wajib Riset Referensi Web Serupa dulu** sebelum `uiux` mendesain layar/tema baru (cocokkan referensi produk nyata dengan selera user).
+  2. Utamakan 1 desain fokus modern & berkelas (**Code-First UI Preview** + komponen modern di Sprint 1, opsional Excalidraw/Penpot), simpan link-nya di `docs/DESIGN_SYSTEM.md` & `Confluence Docs` Notion.
+  3. **Wajib *Visual Self-Check*** (render PNG Desktop & Mobile via browser headless dan inspeksi gambarnya) sebelum hasil desain diserahkan ke user.
 
 ## 6. Format Laporan Akhir ke User
 

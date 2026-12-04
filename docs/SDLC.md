@@ -62,14 +62,16 @@ Tiket **dilarang dipindah ke `Done`** sebelum:
 
 ---
 
-## 3. Strategi Tool Desain Gratis (Alternatif Figma)
+## 3. Strategi Tool Desain Gratis & Visual Quality Gate (Alternatif Figma)
 
-1. **Default Utama — Code-First UI Preview (`uiux` + `unslop`):**
-   - `uiux` langsung menetapkan 5 baris *Direction* di [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) dan membangun komponen/halaman preview interaktif nyata yang bisa langsung dibuka di browser. Nol friksi handoff gambar → kode.
-2. **Desain Visual Kolaboratif Gratis — [Penpot](https://penpot.app):**
-   - Open-source, gratis tanpa batas file/board, native CSS Grid/Flexbox & W3C Design Tokens. Simpan link board Penpot di kolom `External Link` pada database `Specs & ADRs` Notion dan di [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
-3. **Wireframe & User Flow Cepat — [Excalidraw](https://excalidraw.com):**
-   - Gratis, ringan, cocok untuk sketsa flow halaman, ERD cepat, atau wireframe low-fi sebelum implementasi.
+1. **Gerbang Riset Referensi Web Serupa (Wajib Sebelum Desain):**
+   - Sebelum `uiux` mulai mendesain layar/arah visual baru, wajib mencari referensi web/aplikasi nyata yang sejenis & sesuai selera visual user (mis. *modern, clinical, classy* ala Mercury / Attio / Linear Light / Stripe + produk wedding/event modern), lalu menyepakati referensinya dulu sebelum menulis kode UI.
+2. **Default Utama — 1 Desain Fokus + Wajib *Visual Self-Check*:**
+   - Fokus pada **1 desain tajam** (tidak membuat banyak file variasi setengah matang).
+   - Setiap prototype/layar wajib dirender ke screenshot PNG (Desktop & Mobile `390px`) dan **diinspeksi visual secara nyata** oleh `uiux` / Project Lead sebelum diserahkan ke user.
+3. **Alat Tambahan Gratis (Opsional):**
+   - **[Excalidraw](https://excalidraw.com):** untuk wireframe low-fi & user flow cepat (`.excalidraw` di repo).
+   - **[Penpot](https://penpot.app):** untuk kolaborasi visual manual jika dibutuhkan (simpan link di `Confluence Docs` Notion & [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)).
 
 ---
 

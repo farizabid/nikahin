@@ -9,10 +9,11 @@
 - **Tiket Sprint 0:**
   - `WED-1` (PM — PRD & User Stories): **Done** (`TC-1`: **Pass**)
   - `WED-2` (Lead — Architecture, ADR-001, 16 Sub-tasks Sprint 1 & 14 Tosca TCs): **Done**
-  - `WED-3` (UI/UX — 3 Prototype Interaktif Anti-Slop): **Lead Review** — **menunggu User memilih Opsi 1, 2, atau 3** di `docs/design/prototypes/index.html`.
-- **Langkah Berikutnya (Begitu User Memilih Opsi UI):**
-  1. Kunci token pemenang di `docs/DESIGN_SYSTEM.md` (`WED-3` → `Done`, Epic Sprint 0 → `Done`).
-  2. Mulai **Sprint 1 Gelombang 0 (Paralel):** `FOUND-1` (`dev`) + `FOUND-2` (`devops`), lalu vertical slice `ST-01` → `ST-06`.
+  - `WED-3` (UI/UX — Redesign 1 Prototype *Modern, Clinical, Classy*): **In Progress** (4 prototype lama ditolak saat retro; wajib cari referensi web serupa dulu + buat 1 desain tajam + *Visual Self-Check* PNG).
+- **Langkah Berikutnya (Pasca-Retro & `/compact`):**
+  1. Cari referensi web wedding/event planner modern + *clinical & classy* SaaS (tunjukkan ke user/kunci arah).
+  2. Hapus 4 file prototype lama di `docs/design/prototypes/` → buat **1 prototype tunggal** + render PNG headless Chrome + inspeksi visual dulu sebelum serah terima.
+  3. Setelah disetujui user → kunci `docs/DESIGN_SYSTEM.md` (`WED-3` → `Done`) → mulai **Sprint 1 Gelombang 0 (`FOUND-1` & `FOUND-2`)**.
 
 ---
 
@@ -28,9 +29,11 @@
   - Monorepo `pnpm` + Turborepo + TypeScript strict: `apps/web` (Next.js App Router, Tailwind, TanStack Query) + `packages/{api,domain,validation,db,config}`.
   - **API-First Hono (`/api/v1/*` + OpenAPI 3.1)** — **dilarang menaruh domain logic di Next.js Server Actions** agar 100% siap Mobile Expo RN di Phase 2.
   - **Neon Serverless PostgreSQL + Drizzle ORM** (14 tabel tenant-scoped `wedding_id`), **Better Auth** (Cookie Web + Bearer Mobile), **Cloudflare R2 Private Bucket** (Presigned URL), **Vitest TDD + Playwright**, **GitHub Actions CI**.
-- **Desain Anti-Slop (`docs/DESIGN_SYSTEM.md` & `docs/design/prototypes/index.html`):**
-  - Alternatif Figma gratis: **Interactive HTML Prototype (`unslop`) + Excalidraw (`.excalidraw`) + Penpot (opsional)**.
-  - 3 opsi siap pilih: **Opsi 1 — Atelier Warm Paper** (`#F7F4EE` + Deep Olive `#3F5238`), **Opsi 2 — Terracotta Heritage Editorial** (`#FAF6F0` + Wax Terracotta `#9E4731`), **Opsi 3 — Studio Graphite Precision** (`#F7F7F6` + Deep Ink Slate `#25374A`).
+- **Desain Anti-Slop & Hasil Retro Sprint 0 (`WED-3` — Perlu Redesign):**
+  - 4 prototype lama di `docs/design/prototypes/` **ditolak user** (terlalu krem/serif & terasa seperti aplikasi tahun 2000-an).
+  - **Arah Visual Baru dari User:** **Modern, Clinical, Classy** (bukan krem/serif jadul; patokan: Mercury / Attio / Linear Light / Stripe + web wedding/event planner modern).
+  - **Aturan Wajib Baru (Hasil Retro):** (1) Wajib cari referensi web serupa nyata dulu sebelum `uiux` mulai mendesain; (2) Buat **1 desain fokus saja** (jangan 3–4 file); (3) Wajib *Visual Self-Check* render PNG via Chrome/Edge headless lokal & inspeksi gambarnya sebelum diserahkan ke user.
+  - **Review dari HP ke Depan:** Mulai Sprint 1 pakai live HTTPS Preview URL (Cloudflare Pages Preview) agar review di HP instan.
 
 ---
 
