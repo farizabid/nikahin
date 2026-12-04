@@ -63,15 +63,16 @@ Pilih track paling ringan yang cukup untuk permintaan user:
 Patuhi kontrak penuh di `docs/SDLC.md` dan `docs/CONVENTIONS.md`:
 
 - **Living Docs Context:** Sebelum memanggil subagent, arahkan subagent membaca dokumen relevan di `docs/` (`SDLC.md`, `CONVENTIONS.md`, `ARCHITECTURE.md`, `DESIGN_SYSTEM.md`, `docs/prd/`).
-- **Centralized Notion Sync (oleh Orchestrator via MCP `notion_notion`):**
-  - **Tasks & Stories DB:** `collection://42ce5c2a-f03e-8161-8eda-000b402ecad7` (prefix `WED-`)
-  - **Specs & ADRs DB:** `collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`
-  - Buat atau ambil tiket `WED-<id>` sebelum kerja dimulai, lalu perbarui kolom `Status` & `Owner Role` di setiap transisi:
-    - Mulai `pm` → `Refining` (`Owner Role: PM`)
-    - Blueprint `lead` + User Approval → `Ready` (`Owner Role: Lead`) — **DoR wajib terpenuhi sebelum coding**
+- **Centralized Notion Sync (oleh Project Lead via MCP `notion_notion` — Gaya Jira + Tosca + Confluence):**
+  - **Jira Board — Issues & Sprints (`WED-`):** `collection://42ce5c2a-f03e-8161-8eda-000b402ecad7` (`Issue Type`: `Epic`/`Story`/`Task`/`Sub-task`/`Bug`/`Spike`, `Assignee Role`, `Sprint`, `Priority`, `Size`, `Parent Epic / Story`)
+  - **Tosca QA — Test Cases & Execution (`TC-`):** `collection://42ce5c2a-f03e-814e-b4be-000b4499b5dc` (`Execution Status`: `Not Run`/`In Progress`/`Pass`/`Fail`/`Blocked`, `Linked Story / Bug`)
+  - **Confluence Docs — Specs & ADRs:** `collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`
+  - Buat atau ambil tiket `WED-<id>` sebelum kerja dimulai, lalu perbarui `Status` & `Assignee Role` di setiap transisi:
+    - Mulai `pm` → `Refining` (`Assignee Role: PM`)
+    - PRD/AC `pm` disetujui user → turunkan Blueprint `lead`, Design Spec `uiux`, & Test Cases `TC-x` (`qa`, status `Not Run`) → setelah User Approve DoR, pindah tiket ke `Ready`
     - Mulai `uiux`/`dev`/`devops` → `In Progress` + isi `Git Branch` (`feat/wed-<id>-<slug>`)
-    - Mulai `qa` → `In QA` (`Owner Role: QA`). Jika `REJECT` → kembali ke `In Progress` (maks 2 loop) dan catat defect/bug di Notion bila perlu (`Type: Bug`, `Severity: Blocker/Major/Minor`).
-    - QA `PASS` → `Lead Review` (`Owner Role: Lead`)
+    - Mulai `qa` → `In QA` (`Assignee Role: QA`) & update tiap Test Case `TC-x` (`Pass`/`Fail`/`Blocked` + bukti). Jika `REJECT` → buat/tautkan `Issue Type: Bug` (`Severity: Blocker/Major/Minor`) dan kembalikan Story ke `In Progress` (maks 2 loop).
+    - QA `PASS` (semua `TC-x` terkait `Pass`) → `Lead Review` (`Assignee Role: Lead`)
     - Lead `APPROVE` + Living Docs diperbarui → `Done` + isi ringkasan bukti di kolom `Verification` (**DoD wajib terpenuhi**).
 - **Design Workflow Gratis:** Utamakan Code-First UI Preview (`uiux` + `unslop`), gunakan Penpot/Excalidraw bila butuh board visual/wireframe, dan simpan link-nya di `docs/DESIGN_SYSTEM.md` & `Specs & ADRs` Notion.
 

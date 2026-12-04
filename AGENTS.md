@@ -20,4 +20,4 @@ Aturan ini khusus untuk workspace ini dan **meng-override bagian routing otomati
 - Kontrak SDLC (DoR, DoD, alur status, vertical slice, design tooling gratis): `docs/SDLC.md`
 - Konvensi git, commit, dan struktur dokumen: `docs/CONVENTIONS.md`
 - Living context repo: `docs/ARCHITECTURE.md` & `docs/DESIGN_SYSTEM.md`
-- Notion Project Home (`42ce5c2a-f03e-8166-8d7c-ecfa86c49be3`): `Tasks & Stories` (`collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`) & `Specs & ADRs` (`collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`). Saat menjalankan story/task nyata, sinkronkan status tiket & bukti verifikasi ke Notion.
+- Notion Project Home (`42ce5c2a-f03e-8166-8d7c-ecfa86c49be3`): `Jira Board — Issues & Sprints` (`collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`), `Tosca QA — Test Cases & Execution` (`collection://42ce5c2a-f03e-814e-b4be-000b4499b5dc`), & `Confluence Docs — Specs & ADRs` (`collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`). Saat menjalankan story/task nyata, sinkronkan status tiket, hasil eksekusi test case, & bukti verifikasi ke Notion.

@@ -4,16 +4,18 @@ Dokumen ini adalah kontrak kerja resmi yang wajib dipatuhi Main Agent (Orchestra
 
 ---
 
-## 1. Notion Source of Truth (Real Task & Spec Tracking)
+## 1. Notion Source of Truth (Gaya Jira + Tosca + Confluence)
 
 - **Project Home:** https://app.notion.com/p/42ce5c2af03e81668d7cecfa86c49be3?pvs=204 (`page_id`: `42ce5c2a-f03e-8166-8d7c-ecfa86c49be3`)
-- **Tasks & Stories DB (`SDLC Board`):** https://app.notion.com/p/42ce5c2af03e810c9f92eaf1e3090cf5 (`data_source_id`: `collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`, prefix ID: `WED-`)
-- **Specs & ADRs DB:** https://app.notion.com/p/42ce5c2af03e81e29182fd7ce04c895b (`data_source_id`: `collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`)
+- **Jira Board — Issues & Sprints (`WED-`):** https://app.notion.com/p/42ce5c2af03e810c9f92eaf1e3090cf5 (`data_source_id`: `collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`) — hirarki `Epic → Story → Sub-task / Bug`, tab `SDLC Board`, `Backlog & Sprints`, `Epics Roadmap`, `Bug Tracker`, + template Story & Bug.
+- **Tosca QA — Test Cases & Execution (`TC-`):** https://app.notion.com/p/42ce5c2af03e81a4ad4ccd02210e12e8 (`data_source_id`: `collection://42ce5c2a-f03e-814e-b4be-000b4499b5dc`) — terhubung 2 arah ke Story/Bug (`Linked Story / Bug`), tab `Execution Board` & `Security & Critical Gate`, + template Tosca Test Case.
+- **Confluence Docs — Specs & ADRs:** https://app.notion.com/p/42ce5c2af03e81e29182fd7ce04c895b (`data_source_id`: `collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`) — dokumen `PRD`, `Architecture`, `ADR`, `Design Spec`, `QA Report`, `Runbook`.
 
 ### Aturan Sinkronisasi Terpusat (Centralized Sync)
-- **Main Agent (Orchestrator)** adalah satu-satunya pihak yang meng-update status tiket & dokumen di Notion (via MCP `notion_notion`) pada setiap pergantian fase agar konsisten dan tidak tumpang tindih antar subagent.
-- Setiap tiket yang dikerjakan wajib memiliki **ID (`WED-x`)**, **`Owner Role`**, **`Git Branch`**, dan ringkasan **`Verification`** sebelum pindah ke `Done`.
-- Bug yang ditemukan `qa` (jika `REJECT` atau di luar scope story berjalan) dicatat sebagai item `Type: Bug` dengan `Severity` (`Blocker` / `Major` / `Minor`).
+- **Main Agent (Project Lead)** adalah satu-satunya pihak yang meng-update tiket Jira Board, status eksekusi Tosca QA, dan dokumen Confluence di Notion (via MCP `notion_notion`) pada setiap pergantian fase.
+- Setiap isu yang dikerjakan wajib memiliki **ID (`WED-x`)**, **`Issue Type`**, **`Sprint`**, **`Assignee Role`**, **`Git Branch`**, dan ringkasan **`Verification`** sebelum pindah ke `Done`.
+- Setiap Story wajib memiliki **Test Cases (`TC-x`)** di database `Tosca QA` yang seluruhnya berstatus **`Pass`** sebelum Story pindah ke `Done`.
+- Bug yang ditemukan `qa` dicatat sebagai `Issue Type: Bug` dengan `Severity` (`Blocker` / `Major` / `Minor`) dan ditautkan ke Test Case yang `Fail`.
 
 ---
 
