@@ -1,11 +1,13 @@
 # Design System & Direction — Wedding Planner
 
-> **Status:** Draft Baseline (menunggu pengisian pada tiket `WED-3` oleh `uiux` memakai skill `unslop` + `ui-ux-pro-max`).
+> **Status:** Menunggu Pilihan User (`WED-3` — 3 Prototype Interaktif Siap Review di `docs/design/prototypes/index.html`).
 
-## 1. Design Tooling (Alternatif Figma Gratis)
-- **Primary UI Workflow:** Code-First UI Preview (komponen live di browser, langsung diaudit 9-pass `unslop`).
-- **Visual Design Board (Gratis):** [Penpot](https://penpot.app) — *Link board: TBD*
-- **Wireframe & Flow Cepat (Gratis):** [Excalidraw](https://excalidraw.com) — *Link board: TBD*
+## 1. Design Tooling & 3 Referensi Prototype Interaktif (Gratis, Anti-Slop)
+- **Galeri Pembanding (Desktop + Mobile `390px`):** `docs/design/prototypes/index.html`
+- **Opsi 1 — Atelier Warm Paper (`#F7F4EE` + Deep Olive `#3F5238`, `Newsreader` + `Instrument Sans`):** `docs/design/prototypes/option-1-atelier-paper.html`
+- **Opsi 2 — Terracotta Heritage Editorial (`#FAF6F0` + Wax Terracotta `#9E4731`, `Cormorant Garamond` + `Plus Jakarta Sans`):** `docs/design/prototypes/option-2-terracotta-editorial.html`
+- **Opsi 3 — Studio Graphite Precision (`#F7F7F6` + Deep Ink Slate `#25374A`, `Instrument Sans` + `IBM Plex Mono`):** `docs/design/prototypes/option-3-studio-graphite.html`
+- **Wireframe & Visual Board Tambahan (Gratis):** [Excalidraw](https://excalidraw.com) / [Penpot](https://penpot.app) *(opsional)*
 
 ## 2. Unslop 5-Line Direction *(Diisi oleh `uiux` di `WED-3`)*
 - **Product:** TBD

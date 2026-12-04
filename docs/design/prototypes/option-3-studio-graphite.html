@@ -1,0 +1,1752 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Opsi 3: Studio Graphite Precision — Raka & Nadia</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      /* Studio Graphite Precision — Neutral Ramp */
+      --bg-sidebar: #F0F0EE;
+      --bg-canvas: #F7F7F6;
+      --bg-surface: #FFFFFF;
+      --bg-raised: #ECECE9;
+      --bg-hover: #E6E6E2;
+      --hairline: rgba(20, 20, 19, 0.09);
+      --hairline-strong: rgba(20, 20, 19, 0.16);
+
+      /* 3 Text Roles — WCAG 2.1 AA Verified (>= 4.5:1) */
+      --text-primary: #141413;   /* 17.2:1 on canvas */
+      --text-secondary: #52524E; /* 7.4:1 on canvas */
+      --text-muted: #696963;     /* 5.2:1 on canvas */
+
+      /* 1 Accent — Deep Ink Slate */
+      --accent: #25374A;         /* 11.4:1 on canvas, 12.1:1 on white */
+      --accent-hover: #1C2A39;
+      --accent-soft: #E7ECF1;
+      --accent-ink: #1B2A3A;
+      --slate-mid: #9CA6B0;
+
+      /* Toned Semantics */
+      --ok: #1F6B46;
+      --ok-soft: #E6F2EC;
+      --warn: #8B5912;
+      --warn-soft: #F4EDE0;
+      --danger: #B02E2F;
+      --danger-soft: #F7E8E8;
+
+      /* Strictly 2 Font Families */
+      --font-ui: 'Instrument Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+      /* Tighter Precision Radii (Strict 4px/8px) */
+      --radius-panel: 12px;
+      --radius-card: 10px;
+      --radius-control: 8px;
+      --radius-tag: 4px;
+      --shadow-subtle: 0 1px 2px rgba(20, 20, 19, 0.04);
+      --shadow-sheet: 0 -8px 24px rgba(20, 20, 19, 0.12);
+
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      font-size: 14px;
+      line-height: 1.45;
+      color: var(--text-primary);
+      background-color: var(--bg-canvas);
+      overflow-x: hidden;
+    }
+
+    .mono {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+
+    .num {
+      font-variant-numeric: tabular-nums lining-nums;
+    }
+
+    button, a, input {
+      font: inherit;
+      color: inherit;
+    }
+
+    button {
+      background: none;
+      border: none;
+      cursor: pointer;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* App Shell */
+    .shell {
+      display: grid;
+      grid-template-columns: 240px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+
+    /* Studio Left Sidebar */
+    .sidebar {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      background-color: var(--bg-sidebar);
+      border-right: 1px solid var(--hairline);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+      text-decoration: none;
+    }
+
+    .brand-left {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background-color: var(--accent);
+      color: var(--bg-surface);
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .keycap {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 500;
+      padding: 2px 6px;
+      border-radius: var(--radius-tag);
+      background-color: var(--bg-surface);
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .workspace-box {
+      padding: 10px 12px;
+      background-color: var(--bg-surface);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-control);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .workspace-title {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .workspace-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .nav-group {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .nav-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 0 8px 6px;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      text-decoration: none;
+      color: var(--text-secondary);
+      font-size: 13px;
+      font-weight: 400;
+      transition: background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .nav-item:hover {
+      background-color: var(--bg-hover);
+      color: var(--text-primary);
+    }
+
+    .nav-item.is-active {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      font-weight: 500;
+      border: 1px solid var(--hairline);
+      box-shadow: var(--shadow-subtle);
+    }
+
+    .nav-item.is-active .icon {
+      color: var(--accent);
+    }
+
+    .nav-badge {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .icon {
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+      color: var(--text-muted);
+    }
+
+    .sidebar-bottom {
+      margin-top: auto;
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-left: 8px;
+      padding-right: 8px;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    /* Main Column */
+    .workspace {
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Sticky Top Command Bar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      min-height: 56px;
+      background-color: var(--bg-surface);
+      border-bottom: 1px solid var(--hairline);
+      padding: 8px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+
+    .crumb {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .crumb-sep {
+      color: var(--hairline-strong);
+    }
+
+    .topbar-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .topbar-right {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Demo State Switcher */
+    .state-switcher {
+      display: inline-flex;
+      padding: 3px;
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-control);
+      gap: 2px;
+    }
+
+    .state-btn {
+      min-height: 30px;
+      padding: 4px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      transition: background-color 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .state-btn.is-active {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-subtle);
+    }
+
+    /* Main Content Container */
+    .content {
+      padding: 24px 24px 64px;
+      max-width: 1360px;
+      width: 100%;
+      margin: 0 auto;
+      animation: fadeSlide 260ms var(--ease) both;
+    }
+
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .page-intro {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .page-heading {
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+    }
+
+    .page-meta {
+      font-size: 13px;
+      color: var(--text-secondary);
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 36px;
+      padding: 6px 12px;
+      border-radius: var(--radius-control);
+      font-size: 13px;
+      font-weight: 500;
+      transition: background-color 140ms var(--ease), transform 110ms var(--ease);
+    }
+
+    .btn:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      color: var(--bg-surface);
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-hover);
+    }
+
+    .btn-primary .icon {
+      color: var(--bg-surface);
+    }
+
+    .btn-outline {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--hairline-strong);
+      color: var(--text-primary);
+    }
+
+    .btn-outline:hover {
+      background-color: var(--bg-canvas);
+    }
+
+    /* 4-Tile Studio KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .kpi-tile {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: var(--shadow-subtle);
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .kpi-val {
+      font-family: var(--font-mono);
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: -0.02em;
+      color: var(--text-primary);
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    /* Primary Command Grid */
+    .cmd-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 8fr) minmax(0, 4fr);
+      gap: 16px;
+      margin-bottom: 16px;
+      align-items: start;
+    }
+
+    .stack {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      min-width: 0;
+    }
+
+    /* Studio Panel */
+    .panel {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-panel);
+      box-shadow: var(--shadow-subtle);
+      overflow: hidden;
+    }
+
+    .panel-head {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--hairline);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .panel-title {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .panel-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    .panel-body {
+      padding: 20px;
+    }
+
+    /* View Segmented Control */
+    .seg {
+      display: inline-flex;
+      padding: 3px;
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--hairline);
+      border-radius: 6px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      min-height: 28px;
+      padding: 4px 10px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .seg-btn.is-active {
+      background-color: var(--bg-surface);
+      color: var(--text-primary);
+      box-shadow: var(--shadow-subtle);
+    }
+
+    /* Budget Precision Bullet Chart */
+    .legend-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .legend-items {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .legend-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .swatch {
+      width: 10px;
+      height: 6px;
+      border-radius: 2px;
+    }
+
+    .bullet-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .bullet-row {
+      display: grid;
+      grid-template-columns: 60px minmax(0, 1.3fr) minmax(0, 1.6fr) 128px;
+      gap: 12px;
+      align-items: center;
+    }
+
+    .bullet-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .bullet-name {
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .bullet-track {
+      height: 10px;
+      background-color: var(--bg-raised);
+      border-radius: 3px;
+      overflow: hidden;
+      display: flex;
+    }
+
+    .bullet-paid {
+      background-color: var(--accent);
+      height: 100%;
+    }
+
+    .bullet-commit {
+      background-color: var(--slate-mid);
+      height: 100%;
+    }
+
+    .bullet-amt {
+      text-align: right;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    /* Precision Table */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .data-table th {
+      text-align: left;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--hairline);
+      background-color: var(--bg-canvas);
+    }
+
+    .data-table td {
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--hairline);
+      font-size: 13px;
+      vertical-align: middle;
+    }
+
+    .data-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .data-table tbody tr:hover {
+      background-color: var(--bg-canvas);
+    }
+
+    .td-right {
+      text-align: right;
+    }
+
+    /* Status Pill (Quiet Studio Style) */
+    .st-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 2px 8px;
+      border-radius: var(--radius-tag);
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .st-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    .st-urgent { background-color: var(--danger-soft); color: var(--danger); }
+    .st-urgent .st-dot { background-color: var(--danger); }
+    .st-soon { background-color: var(--warn-soft); color: var(--warn); }
+    .st-soon .st-dot { background-color: var(--warn); }
+    .st-ok { background-color: var(--ok-soft); color: var(--ok); }
+    .st-ok .st-dot { background-color: var(--ok); }
+    .st-neutral { background-color: var(--bg-raised); color: var(--text-secondary); }
+    .st-neutral .st-dot { background-color: var(--text-muted); }
+
+    /* RSVP Operational Panel */
+    .rsvp-meter {
+      height: 8px;
+      background-color: var(--bg-raised);
+      border-radius: 3px;
+      overflow: hidden;
+      display: flex;
+      margin-bottom: 16px;
+    }
+
+    .rsvp-m-yes { background-color: var(--accent); }
+    .rsvp-m-vip { background-color: var(--slate-mid); }
+
+    .kv-list {
+      display: flex;
+      flex-direction: column;
+      margin-bottom: 16px;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--hairline);
+      font-size: 13px;
+    }
+
+    .kv-row:last-child { border-bottom: none; }
+    .kv-key { color: var(--text-secondary); }
+    .kv-val { font-family: var(--font-mono); font-size: 13px; font-weight: 500; }
+
+    .wa-copy-row {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-top: 12px;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .wa-code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 8px 10px;
+      background-color: var(--bg-canvas);
+      border: 1px solid var(--hairline);
+      border-radius: 6px;
+      color: var(--text-secondary);
+      word-break: break-all;
+    }
+
+    /* Compact Mono Run-Sheet */
+    .run-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .run-row {
+      display: grid;
+      grid-template-columns: 52px minmax(0, 1fr);
+      gap: 12px;
+      padding: 10px 0;
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .run-row:first-child { padding-top: 0; }
+    .run-row:last-child { border-bottom: none; padding-bottom: 0; }
+
+    .run-time {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--accent);
+      padding-top: 1px;
+    }
+
+    .run-title {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-primary);
+    }
+
+    .run-meta {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Full-Width Checklist Ledger */
+    .task-list {
+      display: flex;
+      flex-direction: column;
+    }
+
+    .task-row {
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1.8fr) minmax(0, 1fr) 96px 88px;
+      gap: 12px;
+      align-items: center;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--hairline);
+      cursor: pointer;
+      min-height: 46px;
+      transition: background-color 140ms var(--ease);
+    }
+
+    .task-row:hover {
+      background-color: var(--bg-canvas);
+    }
+
+    .task-row:last-child {
+      border-bottom: none;
+    }
+
+    .task-check {
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 4px;
+      border: 1.5px solid var(--hairline-strong);
+      background-color: var(--bg-surface);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .task-check:checked {
+      background-color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .task-check:checked::after {
+      content: "";
+      width: 8px;
+      height: 5px;
+      border-left: 1.75px solid var(--bg-surface);
+      border-bottom: 1.75px solid var(--bg-surface);
+      transform: rotate(-45deg) translate(1px, -1px);
+    }
+
+    .task-title {
+      font-size: 13px;
+      font-weight: 500;
+    }
+
+    .task-row.is-done .task-title {
+      color: var(--text-muted);
+      text-decoration: line-through;
+    }
+
+    .task-pic {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .task-date {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    .task-status {
+      text-align: right;
+    }
+
+    /* Demo States */
+    .state-view { display: none; }
+    body[data-state="normal"] .state-normal { display: block; }
+    body[data-state="loading"] .state-loading { display: block; }
+    body[data-state="empty"] .state-empty { display: block; }
+
+    .skel {
+      background-color: var(--bg-raised);
+      border-radius: 4px;
+      animation: pulseCalm 1.35s ease-in-out infinite alternate;
+    }
+
+    @keyframes pulseCalm {
+      from { opacity: 0.55; }
+      to { opacity: 1; }
+    }
+
+    .empty-state {
+      background-color: var(--bg-surface);
+      border: 1px solid var(--hairline);
+      border-radius: var(--radius-panel);
+      padding: 56px 24px;
+      text-align: center;
+      max-width: 520px;
+      margin: 24px auto;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background-color: var(--text-primary);
+      color: var(--bg-surface);
+      padding: 10px 14px;
+      border-radius: var(--radius-control);
+      font-size: 13px;
+      opacity: 0;
+      transform: translateY(8px);
+      pointer-events: none;
+      transition: opacity 160ms var(--ease), transform 160ms var(--ease);
+      z-index: 60;
+    }
+
+    .toast.is-open { opacity: 1; transform: translateY(0); }
+
+    /* Mobile Bottom Bar & Sheet */
+    .bottom-nav { display: none; }
+
+    .sheet-backdrop {
+      position: fixed;
+      inset: 0;
+      background-color: rgba(20, 20, 19, 0.36);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms var(--ease);
+      z-index: 70;
+    }
+
+    .sheet-backdrop.is-open { opacity: 1; pointer-events: auto; }
+
+    .bottom-sheet {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background-color: var(--bg-surface);
+      border-top-left-radius: 16px;
+      border-top-right-radius: 16px;
+      padding: 12px 16px calc(20px + env(safe-area-inset-bottom));
+      transform: translateY(100%);
+      transition: transform 220ms var(--ease);
+      box-shadow: var(--shadow-sheet);
+      z-index: 80;
+    }
+
+    .bottom-sheet.is-open { transform: translateY(0); }
+
+    .sheet-handle {
+      width: 32px;
+      height: 4px;
+      border-radius: 2px;
+      background-color: var(--hairline-strong);
+      margin: 0 auto 12px;
+    }
+
+    .sheet-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .sheet-close {
+      min-width: 44px;
+      min-height: 44px;
+      display: grid;
+      place-items: center;
+    }
+
+    .sheet-nav {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-bottom: 14px;
+    }
+
+    .sheet-link {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      padding: 8px 10px;
+      border-radius: 6px;
+      text-decoration: none;
+      font-size: 14px;
+    }
+
+    .sheet-link:hover { background-color: var(--bg-canvas); }
+
+    .is-hidden { display: none; }
+
+    /* Responsive */
+    @media (max-width: 1120px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .cmd-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (max-width: 900px) {
+      .shell { grid-template-columns: 64px minmax(0, 1fr); }
+      .sidebar { padding: 14px 10px; align-items: center; }
+      .brand-name, .brand .keycap, .workspace-box, .nav-label, .nav-txt, .nav-badge, .sidebar-bottom {
+        display: none;
+      }
+      .nav-item { width: 44px; height: 44px; justify-content: center; padding: 0; }
+    }
+
+    @media (max-width: 767px) {
+      .shell { grid-template-columns: minmax(0, 1fr); }
+      .sidebar { display: none; }
+      .topbar { padding: 10px 16px; }
+      .crumb, .crumb-sep, .topbar .state-switcher { display: none; }
+      .content { padding: 16px 16px calc(88px + env(safe-area-inset-bottom)); }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .kpi-val { font-size: 16px; }
+      .panel-head { padding: 14px 16px; }
+      .panel-body { padding: 16px; }
+      .bullet-row {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px;
+      }
+      .bullet-code { display: none; }
+      .bullet-track { grid-column: 1 / -1; order: 3; }
+      .data-table thead { display: none; }
+      .data-table tr {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--hairline);
+      }
+      .data-table td {
+        padding: 0;
+        border: none;
+      }
+      .task-row {
+        grid-template-columns: 24px minmax(0, 1fr) auto;
+        padding: 12px 16px;
+      }
+      .task-pic {
+        grid-column: 2 / -1;
+        order: 3;
+      }
+      .task-status { display: none; }
+      .btn { min-height: 44px; }
+      .toast { left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); }
+      .bottom-nav {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background-color: var(--bg-surface);
+        border-top: 1px solid var(--hairline);
+        padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+        z-index: 50;
+      }
+      .bottom-nav-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        min-height: 48px;
+        text-decoration: none;
+        color: var(--text-muted);
+        font-size: 11px;
+        font-weight: 500;
+      }
+      .bottom-nav-item.is-active,
+      .bottom-nav-item.is-active .icon {
+        color: var(--accent);
+      }
+    }
+  </style>
+</head>
+<body data-state="normal">
+  <div class="shell">
+    <!-- Precision Sidebar -->
+    <aside class="sidebar" aria-label="Navigasi studio">
+      <a href="#ringkasan" class="brand">
+        <span class="brand-left">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+          </span>
+          <span class="brand-name">PlanGrid</span>
+        </span>
+        <span class="keycap">v1</span>
+      </a>
+
+      <div class="workspace-box">
+        <div class="workspace-title">Raka & Nadia</div>
+        <div class="workspace-meta mono">RN-2611 · 14 Nov 2026</div>
+      </div>
+
+      <nav class="nav-group" aria-label="Modul proyek">
+        <div class="nav-label">Operasional</div>
+        <a href="#ringkasan" class="nav-item is-active">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          <span class="nav-txt">Komando</span>
+        </a>
+        <a href="#anggaran" class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+          <span class="nav-txt">Buku anggaran</span>
+          <span class="nav-badge">74%</span>
+        </a>
+        <a href="#termin" class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+          <span class="nav-txt">Termin vendor</span>
+          <span class="nav-badge">3</span>
+        </a>
+        <a href="#tamu" class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span class="nav-txt">Tamu & RSVP</span>
+          <span class="nav-badge">312</span>
+        </a>
+        <a href="#rundown" class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span class="nav-txt">Rundown hari-H</span>
+          <span class="nav-badge">5</span>
+        </a>
+        <a href="#checklist" class="nav-item">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span class="nav-txt">Checklist kritis</span>
+          <span class="nav-badge" id="sideTaskBadge">2/6</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <span>Jakarta · WIB</span>
+        <span class="mono">H-42</span>
+      </div>
+    </aside>
+
+    <!-- Main Studio Column -->
+    <div class="workspace" id="ringkasan">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="crumb">Proyek</span>
+          <span class="crumb-sep" aria-hidden="true">/</span>
+          <span class="topbar-title">Raka & Nadia</span>
+          <span class="keycap">H-42 · 14 Nov</span>
+        </div>
+
+        <div class="topbar-right">
+          <div class="state-switcher" role="group" aria-label="Demo status layar">
+            <button type="button" class="state-btn is-active" data-set-state="normal">Normal</button>
+            <button type="button" class="state-btn" data-set-state="loading">Memuat</button>
+            <button type="button" class="state-btn" data-set-state="empty">Kosong</button>
+          </div>
+
+          <button type="button" class="btn btn-primary" id="topCopyBtn">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span id="topCopyLabel">Salin RSVP WA</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="content">
+        <div class="page-intro">
+          <div>
+            <h1 class="page-heading">Dashboard komando · Raka & Nadia</h1>
+            <p class="page-meta">Sabtu, 14 Nov 2026 · Gedung Sampoerna Strategic, Jakarta · Akad 08:00 & Resepsi 11:00</p>
+          </div>
+          <span class="mono" style="font-size:12px; color:var(--text-muted);" id="topTaskSummary">Checklist: 2/6 selesai</span>
+        </div>
+
+        <!-- STATE: NORMAL -->
+        <div class="state-view state-normal">
+          <!-- 4 Compact Studio KPI Tiles -->
+          <section class="kpi-grid" aria-label="Metrik kunci proyek">
+            <article class="kpi-tile">
+              <div class="kpi-label">Pagu anggaran</div>
+              <div class="kpi-val">Rp 245.000.000</div>
+              <div class="kpi-sub mono">Sisa pagu Rp 62.500.000</div>
+            </article>
+            <article class="kpi-tile">
+              <div class="kpi-label">Terikat kontrak</div>
+              <div class="kpi-val">Rp 182.500.000</div>
+              <div class="kpi-sub mono">74,5% dari total pagu</div>
+            </article>
+            <article class="kpi-tile">
+              <div class="kpi-label">Lunas terbayar</div>
+              <div class="kpi-val" style="color:var(--accent);">Rp 94.000.000</div>
+              <div class="kpi-sub mono">38,4% lunas · 3 termin dekat</div>
+            </article>
+            <article class="kpi-tile">
+              <div class="kpi-label">Konfirmasi tamu</div>
+              <div class="kpi-val">312 / 500 pax</div>
+              <div class="kpi-sub mono">62,4% hadir · 36 VIP</div>
+            </article>
+          </section>
+
+          <!-- Primary 8:4 Command Grid -->
+          <div class="cmd-grid">
+            <div class="stack">
+              <!-- Budget Panel with Chart / Table Switch -->
+              <section class="panel" id="anggaran" aria-labelledby="h-budget">
+                <div class="panel-head">
+                  <div>
+                    <h2 class="panel-title" id="h-budget">Buku anggaran & serapan pos</h2>
+                    <p class="panel-sub">Realisasi lunas vs nilai kontrak terikat terhadap pagu</p>
+                  </div>
+                  <div class="seg" role="tablist" aria-label="Mode tampilan anggaran">
+                    <button type="button" role="tab" aria-selected="true" class="seg-btn is-active" data-bview="chart">Grafik batang</button>
+                    <button type="button" role="tab" aria-selected="false" class="seg-btn" data-bview="table">Tabel buku besar</button>
+                  </div>
+                </div>
+
+                <!-- View A: Precision Bullet Chart -->
+                <div class="panel-body" id="budgetChartView">
+                  <div class="legend-bar">
+                    <div class="legend-items">
+                      <span class="legend-chip"><span class="swatch" style="background:var(--accent);"></span> Lunas terbayar</span>
+                      <span class="legend-chip"><span class="swatch" style="background:var(--slate-mid);"></span> Terikat belum lunas</span>
+                      <span class="legend-chip"><span class="swatch" style="background:var(--bg-raised); border:1px solid var(--hairline-strong);"></span> Sisa pagu</span>
+                    </div>
+                    <span class="mono">Total lunas 38,4%</span>
+                  </div>
+
+                  <div class="bullet-list">
+                    <div class="bullet-row">
+                      <span class="bullet-code">POS-01</span>
+                      <span class="bullet-name">Katering & pondokan</span>
+                      <div class="bullet-track" title="Lunas Rp 44 jt, Terikat Rp 85 jt, Pagu Rp 92 jt">
+                        <div class="bullet-paid" style="width: 47.8%;"></div>
+                        <div class="bullet-commit" style="width: 44.6%;"></div>
+                      </div>
+                      <span class="bullet-amt">Rp 85.000.000</span>
+                    </div>
+
+                    <div class="bullet-row">
+                      <span class="bullet-code">POS-02</span>
+                      <span class="bullet-name">Dekorasi & tata bunga</span>
+                      <div class="bullet-track" title="Lunas Rp 20 jt, Terikat Rp 41,5 jt, Pagu Rp 48 jt">
+                        <div class="bullet-paid" style="width: 41.7%;"></div>
+                        <div class="bullet-commit" style="width: 44.8%;"></div>
+                      </div>
+                      <span class="bullet-amt">Rp 41.500.000</span>
+                    </div>
+
+                    <div class="bullet-row">
+                      <span class="bullet-code">POS-03</span>
+                      <span class="bullet-name">Venue akad & resepsi</span>
+                      <div class="bullet-track" title="Lunas Rp 18 jt, Terikat Rp 32,5 jt, Pagu Rp 32,5 jt">
+                        <div class="bullet-paid" style="width: 55.4%;"></div>
+                        <div class="bullet-commit" style="width: 44.6%;"></div>
+                      </div>
+                      <span class="bullet-amt">Rp 32.500.000</span>
+                    </div>
+
+                    <div class="bullet-row">
+                      <span class="bullet-code">POS-04</span>
+                      <span class="bullet-name">Busana, kebaya & MUA</span>
+                      <div class="bullet-track" title="Lunas Rp 12 jt, Terikat Rp 23,5 jt, Pagu Rp 26 jt">
+                        <div class="bullet-paid" style="width: 46.2%;"></div>
+                        <div class="bullet-commit" style="width: 44.2%;"></div>
+                      </div>
+                      <span class="bullet-amt">Rp 23.500.000</span>
+                    </div>
+
+                    <div class="bullet-row">
+                      <span class="bullet-code">POS-05</span>
+                      <span class="bullet-name">Cadangan & operasional</span>
+                      <div class="bullet-track">
+                        <div class="bullet-paid" style="width: 0%;"></div>
+                        <div class="bullet-commit" style="width: 0%;"></div>
+                      </div>
+                      <span class="bullet-amt" style="color:var(--text-muted);">Rp 0</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- View B: Tabular Ledger -->
+                <div id="budgetTableView" class="is-hidden">
+                  <table class="data-table">
+                    <thead>
+                      <tr>
+                        <th>Kode</th>
+                        <th>Pos pengeluaran</th>
+                        <th class="td-right">Pagu</th>
+                        <th class="td-right">Terikat</th>
+                        <th class="td-right">Lunas</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td class="mono" style="color:var(--text-muted);">POS-01</td>
+                        <td>Katering & pondokan</td>
+                        <td class="td-right mono">Rp 92.000.000</td>
+                        <td class="td-right mono">Rp 85.000.000</td>
+                        <td class="td-right mono" style="color:var(--accent); font-weight:500;">Rp 44.000.000</td>
+                      </tr>
+                      <tr>
+                        <td class="mono" style="color:var(--text-muted);">POS-02</td>
+                        <td>Dekorasi & tata bunga</td>
+                        <td class="td-right mono">Rp 48.000.000</td>
+                        <td class="td-right mono">Rp 41.500.000</td>
+                        <td class="td-right mono" style="color:var(--accent); font-weight:500;">Rp 20.000.000</td>
+                      </tr>
+                      <tr>
+                        <td class="mono" style="color:var(--text-muted);">POS-03</td>
+                        <td>Venue akad & resepsi</td>
+                        <td class="td-right mono">Rp 32.500.000</td>
+                        <td class="td-right mono">Rp 32.500.000</td>
+                        <td class="td-right mono" style="color:var(--accent); font-weight:500;">Rp 18.000.000</td>
+                      </tr>
+                      <tr>
+                        <td class="mono" style="color:var(--text-muted);">POS-04</td>
+                        <td>Busana, kebaya & MUA</td>
+                        <td class="td-right mono">Rp 26.000.000</td>
+                        <td class="td-right mono">Rp 23.500.000</td>
+                        <td class="td-right mono" style="color:var(--accent); font-weight:500;">Rp 12.000.000</td>
+                      </tr>
+                      <tr>
+                        <td class="mono" style="color:var(--text-muted);">POS-05</td>
+                        <td>Cadangan & operasional</td>
+                        <td class="td-right mono">Rp 46.500.000</td>
+                        <td class="td-right mono">Rp 0</td>
+                        <td class="td-right mono">Rp 0</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <!-- Termin Jatuh Tempo Table -->
+              <section class="panel" id="termin" aria-labelledby="h-termin">
+                <div class="panel-head">
+                  <div>
+                    <h2 class="panel-title" id="h-termin">Termin jatuh tempo terdekat</h2>
+                    <p class="panel-sub">Kewajiban pembayaran vendor 30 hari ke depan</p>
+                  </div>
+                  <span class="mono" style="font-size:12px; font-weight:500;">Total Rp 49.500.000</span>
+                </div>
+
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Kode</th>
+                      <th>Vendor & keterangan</th>
+                      <th>Jatuh tempo</th>
+                      <th class="td-right">Nominal</th>
+                      <th class="td-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="mono" style="color:var(--text-muted);">TRM-01</td>
+                      <td>
+                        <div style="font-weight:500;">Katering Nusantara</div>
+                        <div style="font-size:12px; color:var(--text-muted);">Pelunasan termin 2 · 500 pax</div>
+                      </td>
+                      <td class="mono">18 Okt 2026</td>
+                      <td class="td-right mono" style="font-weight:500;">Rp 28.000.000</td>
+                      <td class="td-right"><span class="st-pill st-urgent"><span class="st-dot"></span>4 hari lagi</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono" style="color:var(--text-muted);">TRM-02</td>
+                      <td>
+                        <div style="font-weight:500;">Taman Senja Florist</div>
+                        <div style="font-size:12px; color:var(--text-muted);">DP tahap 2 dekorasi pelaminan</div>
+                      </td>
+                      <td class="mono">22 Okt 2026</td>
+                      <td class="td-right mono" style="font-weight:500;">Rp 15.000.000</td>
+                      <td class="td-right"><span class="st-pill st-soon"><span class="st-dot"></span>8 hari lagi</span></td>
+                    </tr>
+                    <tr>
+                      <td class="mono" style="color:var(--text-muted);">TRM-03</td>
+                      <td>
+                        <div style="font-weight:500;">Rias Kinanti MUA</div>
+                        <div style="font-size:12px; color:var(--text-muted);">Pelunasan rias akad & ibu</div>
+                      </td>
+                      <td class="mono">29 Okt 2026</td>
+                      <td class="td-right mono" style="font-weight:500;">Rp 6.500.000</td>
+                      <td class="td-right"><span class="st-pill st-neutral"><span class="st-dot"></span>15 hari lagi</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </section>
+            </div>
+
+            <!-- Right Operational Rail -->
+            <div class="stack">
+              <section class="panel" id="tamu" aria-labelledby="h-rsvp">
+                <div class="panel-head">
+                  <div>
+                    <h2 class="panel-title" id="h-rsvp">Distribusi tamu & RSVP</h2>
+                    <p class="panel-sub">250 KK undangan · kuota 500 pax</p>
+                  </div>
+                  <span class="mono" style="font-size:12px; font-weight:500; color:var(--accent);">62,4%</span>
+                </div>
+                <div class="panel-body">
+                  <div class="rsvp-meter" role="img" aria-label="312 dari 500 pax hadir termasuk 36 VIP">
+                    <div class="rsvp-m-yes" style="width: 55.2%;"></div>
+                    <div class="rsvp-m-vip" style="width: 7.2%;"></div>
+                  </div>
+                  <div class="kv-list">
+                    <div class="kv-row">
+                      <span class="kv-key">Konfirmasi hadir</span>
+                      <span class="kv-val">312 pax</span>
+                    </div>
+                    <div class="kv-row">
+                      <span class="kv-key">Tamu VIP & keluarga inti</span>
+                      <span class="kv-val">36 pax</span>
+                    </div>
+                    <div class="kv-row">
+                      <span class="kv-key">Belum merespon</span>
+                      <span class="kv-val">84 KK</span>
+                    </div>
+                    <div class="kv-row">
+                      <span class="kv-key">Sisa kapasitas</span>
+                      <span class="kv-val">188 pax</span>
+                    </div>
+                  </div>
+                  <div class="wa-copy-row">
+                    <div class="wa-code">https://raka-nadia.plangrid.id/rsvp</div>
+                    <button type="button" class="btn btn-outline" id="panelCopyBtn" style="width:100%;">
+                      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                      <span id="panelCopyLabel">Salin tautan RSVP WA</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <section class="panel" id="rundown" aria-labelledby="h-run">
+                <div class="panel-head">
+                  <div>
+                    <h2 class="panel-title" id="h-run">Rundown hari-H</h2>
+                    <p class="panel-sub">Sabtu, 14 Nov 2026 · WIB</p>
+                  </div>
+                  <span class="keycap">5 sesi</span>
+                </div>
+                <div class="panel-body">
+                  <div class="run-list">
+                    <div class="run-row">
+                      <span class="run-time">05:30</span>
+                      <div>
+                        <div class="run-title">Rias pengantin & keluarga inti</div>
+                        <div class="run-meta">Rias Kinanti · Ruang Melati</div>
+                      </div>
+                    </div>
+                    <div class="run-row">
+                      <span class="run-time">08:00</span>
+                      <div>
+                        <div class="run-title">Akad nikah & penyerahan mahar</div>
+                        <div class="run-meta">KUA Kebayoran Baru · Ruang Utama</div>
+                      </div>
+                    </div>
+                    <div class="run-row">
+                      <span class="run-time">09:45</span>
+                      <div>
+                        <div class="run-title">Sungkeman & ganti busana resepsi</div>
+                        <div class="run-meta">Lensa Hening & Atelier Sekar</div>
+                      </div>
+                    </div>
+                    <div class="run-row">
+                      <span class="run-time">11:00</span>
+                      <div>
+                        <div class="run-title">Kirab & pembukaan resepsi siang</div>
+                        <div class="run-meta">WO Langit Senja · Katering 6 stall</div>
+                      </div>
+                    </div>
+                    <div class="run-row">
+                      <span class="run-time">13:30</span>
+                      <div>
+                        <div class="run-title">Penutupan & serah terima angpao</div>
+                        <div class="run-meta">Panitia Keluarga & Keamanan</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <!-- Full-Width Interactive Checklist Ledger -->
+          <section class="panel" id="checklist" aria-labelledby="h-check">
+            <div class="panel-head">
+              <div>
+                <h2 class="panel-title" id="h-check">Checklist kritis pra-acara</h2>
+                <p class="panel-sub">Centang tugas yang selesai untuk memperbarui kesiapan tim</p>
+              </div>
+              <div class="seg" role="group" aria-label="Saring tugas checklist">
+                <button type="button" class="seg-btn is-active" data-tfilter="all">Semua</button>
+                <button type="button" class="seg-btn" data-tfilter="open">Belum selesai</button>
+                <button type="button" class="seg-btn" data-tfilter="done">Selesai</button>
+              </div>
+            </div>
+
+            <div class="task-list" id="taskList">
+              <label class="task-row is-done" data-done="true">
+                <input type="checkbox" class="task-check" checked>
+                <span class="task-title">Verifikasi berkas N1–N4 & surat rekomendasi KUA</span>
+                <span class="task-pic">Raka · KUA Kebayoran Baru</span>
+                <span class="task-date">10 Okt</span>
+                <span class="task-status"><span class="st-pill st-ok"><span class="st-dot"></span>Selesai</span></span>
+              </label>
+
+              <label class="task-row is-done" data-done="true">
+                <input type="checkbox" class="task-check" checked>
+                <span class="task-title">Fitting akhir kebaya akad & beskap pengantin</span>
+                <span class="task-pic">Nadia · Atelier Sekar</span>
+                <span class="task-date">12 Okt</span>
+                <span class="task-status"><span class="st-pill st-ok"><span class="st-dot"></span>Selesai</span></span>
+              </label>
+
+              <label class="task-row" data-done="false">
+                <input type="checkbox" class="task-check">
+                <span class="task-title">Pelunasan termin 2 Katering Nusantara</span>
+                <span class="task-pic">Bendahara · Transfer BCA</span>
+                <span class="task-date">18 Okt</span>
+                <span class="task-status"><span class="st-pill st-urgent"><span class="st-dot"></span>Mendesak</span></span>
+              </label>
+
+              <label class="task-row" data-done="false">
+                <input type="checkbox" class="task-check">
+                <span class="task-title">Finalisasi 12 kotak seserahan & seragam orang tua</span>
+                <span class="task-pic">Keluarga Nadia · H-7</span>
+                <span class="task-date">25 Okt</span>
+                <span class="task-status"><span class="st-pill st-soon"><span class="st-dot"></span>Berjalan</span></span>
+              </label>
+
+              <label class="task-row" data-done="false">
+                <input type="checkbox" class="task-check">
+                <span class="task-title">Technical meeting seluruh vendor & gladi bersih</span>
+                <span class="task-pic">WO Langit Senja · Gedung Sampoerna</span>
+                <span class="task-date">31 Okt</span>
+                <span class="task-status"><span class="st-pill st-neutral"><span class="st-dot"></span>Terjadwal</span></span>
+              </label>
+
+              <label class="task-row" data-done="false">
+                <input type="checkbox" class="task-check">
+                <span class="task-title">Kunci daftar 36 tamu VIP & denah meja keluarga inti</span>
+                <span class="task-pic">Raka & Nadia · Panitia penerima</span>
+                <span class="task-date">04 Nov</span>
+                <span class="task-status"><span class="st-pill st-neutral"><span class="st-dot"></span>Terjadwal</span></span>
+              </label>
+            </div>
+          </section>
+        </div>
+
+        <!-- STATE: LOADING -->
+        <div class="state-view state-loading" aria-busy="true">
+          <div class="kpi-grid">
+            <div class="kpi-tile"><div class="skel" style="width:48%; height:12px;"></div><div class="skel" style="width:76%; height:24px; margin:4px 0;"></div><div class="skel" style="width:60%; height:12px;"></div></div>
+            <div class="kpi-tile"><div class="skel" style="width:48%; height:12px;"></div><div class="skel" style="width:76%; height:24px; margin:4px 0;"></div><div class="skel" style="width:60%; height:12px;"></div></div>
+            <div class="kpi-tile"><div class="skel" style="width:48%; height:12px;"></div><div class="skel" style="width:76%; height:24px; margin:4px 0;"></div><div class="skel" style="width:60%; height:12px;"></div></div>
+            <div class="kpi-tile"><div class="skel" style="width:48%; height:12px;"></div><div class="skel" style="width:76%; height:24px; margin:4px 0;"></div><div class="skel" style="width:60%; height:12px;"></div></div>
+          </div>
+          <div class="cmd-grid">
+            <div class="panel">
+              <div class="panel-body">
+                <div class="skel" style="width:36%; height:18px; margin-bottom:20px;"></div>
+                <div class="skel" style="width:100%; height:24px; margin-bottom:14px;"></div>
+                <div class="skel" style="width:100%; height:24px; margin-bottom:14px;"></div>
+                <div class="skel" style="width:100%; height:24px; margin-bottom:14px;"></div>
+                <div class="skel" style="width:100%; height:24px;"></div>
+              </div>
+            </div>
+            <div class="panel">
+              <div class="panel-body">
+                <div class="skel" style="width:52%; height:18px; margin-bottom:20px;"></div>
+                <div class="skel" style="width:100%; height:140px; margin-bottom:16px;"></div>
+                <div class="skel" style="width:100%; height:36px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- STATE: EMPTY -->
+        <div class="state-view state-empty">
+          <section class="empty-state">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+            <h2 style="font-size:18px; font-weight:600;">Belum ada entri operasional</h2>
+            <p style="font-size:13px; color:var(--text-secondary); max-width:380px;">Tambahkan pagu anggaran, vendor, daftar tamu, dan rundown acara untuk mengaktifkan panel komando proyek ini.</p>
+            <button type="button" class="btn btn-primary" id="emptyLoadBtn">Muat proyek contoh Raka & Nadia</button>
+          </section>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" aria-label="Navigasi seluler">
+    <a href="#ringkasan" class="bottom-nav-item is-active">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      <span>Komando</span>
+    </a>
+    <a href="#rundown" class="bottom-nav-item">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+      <span>Rundown</span>
+    </a>
+    <a href="#tamu" class="bottom-nav-item">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+      <span>Tamu</span>
+    </a>
+    <button type="button" class="bottom-nav-item" id="openSheetBtn" aria-controls="moreSheet" aria-expanded="false">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>
+      <span>Lainnya</span>
+    </button>
+  </nav>
+
+  <div class="sheet-backdrop" id="sheetBackdrop"></div>
+  <div class="bottom-sheet" id="moreSheet" role="dialog" aria-modal="true" aria-labelledby="sheetHeading">
+    <div class="sheet-handle" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="sheetHeading" style="font-size:16px; font-weight:600;">Modul lainnya</h2>
+      <button type="button" class="sheet-close" id="closeSheetBtn" aria-label="Tutup menu">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+    <div class="sheet-nav">
+      <a href="#anggaran" class="sheet-link" data-sheet-close>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        <span>Buku anggaran</span>
+      </a>
+      <a href="#termin" class="sheet-link" data-sheet-close>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span>Termin jatuh tempo</span>
+      </a>
+      <a href="#checklist" class="sheet-link" data-sheet-close>
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+        <span>Checklist kritis</span>
+      </a>
+    </div>
+    <div style="padding-top:12px; border-top:1px solid var(--hairline); display:flex; justify-content:space-between; align-items:center;">
+      <span style="font-size:13px; color:var(--text-secondary);">Status tampilan</span>
+      <div class="state-switcher" role="group" aria-label="Demo status seluler">
+        <button type="button" class="state-btn is-active" data-set-state="normal">Normal</button>
+        <button type="button" class="state-btn" data-set-state="loading">Memuat</button>
+        <button type="button" class="state-btn" data-set-state="empty">Kosong</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (function () {
+      const toast = document.getElementById('toast');
+      let toastTimer;
+
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('is-open');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('is-open'), 2200);
+      }
+
+      // Demo State
+      const stateBtns = document.querySelectorAll('[data-set-state]');
+      function setState(st) {
+        document.body.setAttribute('data-state', st);
+        stateBtns.forEach((b) => b.classList.toggle('is-active', b.dataset.setState === st));
+      }
+      stateBtns.forEach((b) => b.addEventListener('click', () => { setState(b.dataset.setState); closeSheet(); }));
+      document.getElementById('emptyLoadBtn').addEventListener('click', () => {
+        setState('normal');
+        showToast('Proyek contoh Raka & Nadia aktif');
+      });
+
+      // Budget View Toggle (Chart vs Table)
+      const bBtns = document.querySelectorAll('[data-bview]');
+      const chartView = document.getElementById('budgetChartView');
+      const tableView = document.getElementById('budgetTableView');
+      bBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const v = btn.dataset.bview;
+          bBtns.forEach((b) => {
+            const active = b === btn;
+            b.classList.toggle('is-active', active);
+            b.setAttribute('aria-selected', String(active));
+          });
+          chartView.classList.toggle('is-hidden', v !== 'chart');
+          tableView.classList.toggle('is-hidden', v !== 'table');
+        });
+      });
+
+      // Checklist Interactive + Filter
+      const taskChecks = document.querySelectorAll('.task-check');
+      const filterBtns = document.querySelectorAll('[data-tfilter]');
+      const topSummary = document.getElementById('topTaskSummary');
+      const sideBadge = document.getElementById('sideTaskBadge');
+      let currentFilter = 'all';
+
+      function applyFilter() {
+        document.querySelectorAll('.task-row').forEach((row) => {
+          const isDone = row.dataset.done === 'true';
+          const show = currentFilter === 'all' || (currentFilter === 'done' && isDone) || (currentFilter === 'open' && !isDone);
+          row.classList.toggle('is-hidden', !show);
+        });
+      }
+
+      function syncTasks() {
+        const total = taskChecks.length;
+        const done = Array.from(taskChecks).filter((c) => c.checked).length;
+        topSummary.textContent = 'Checklist: ' + done + '/' + total + ' selesai';
+        sideBadge.textContent = done + '/' + total;
+        applyFilter();
+      }
+
+      taskChecks.forEach((chk) => {
+        chk.addEventListener('change', () => {
+          const row = chk.closest('.task-row');
+          row.classList.toggle('is-done', chk.checked);
+          row.dataset.done = String(chk.checked);
+          const statusCell = row.querySelector('.task-status');
+          if (statusCell) {
+            statusCell.innerHTML = chk.checked
+              ? '<span class="st-pill st-ok"><span class="st-dot"></span>Selesai</span>'
+              : '<span class="st-pill st-soon"><span class="st-dot"></span>Berjalan</span>';
+          }
+          syncTasks();
+        });
+      });
+
+      filterBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          currentFilter = btn.dataset.tfilter;
+          filterBtns.forEach((b) => b.classList.toggle('is-active', b === btn));
+          applyFilter();
+        });
+      });
+
+      // Copy RSVP Link (Topbar & Panel)
+      const rsvpUrl = 'https://raka-nadia.plangrid.id/rsvp';
+      let copyTimer;
+      function copyRsvp() {
+        const done = () => {
+          document.getElementById('topCopyLabel').textContent = 'Tersalin';
+          document.getElementById('panelCopyLabel').textContent = 'Tautan tersalin';
+          showToast('Tautan RSVP WhatsApp disalin');
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(() => {
+            document.getElementById('topCopyLabel').textContent = 'Salin RSVP WA';
+            document.getElementById('panelCopyLabel').textContent = 'Salin tautan RSVP WA';
+          }, 2200);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(rsvpUrl).then(done).catch(done);
+        } else {
+          done();
+        }
+      }
+      document.getElementById('topCopyBtn').addEventListener('click', copyRsvp);
+      document.getElementById('panelCopyBtn').addEventListener('click', copyRsvp);
+
+      // Active Nav Links
+      document.querySelectorAll('.sidebar .nav-item').forEach((item) => {
+        item.addEventListener('click', () => {
+          document.querySelectorAll('.sidebar .nav-item').forEach((n) => n.classList.remove('is-active'));
+          item.classList.add('is-active');
+        });
+      });
+      document.querySelectorAll('.bottom-nav a').forEach((item) => {
+        item.addEventListener('click', () => {
+          document.querySelectorAll('.bottom-nav a').forEach((n) => n.classList.remove('is-active'));
+          item.classList.add('is-active');
+        });
+      });
+
+      // Bottom Sheet
+      const sheet = document.getElementById('moreSheet');
+      const backdrop = document.getElementById('sheetBackdrop');
+      const openBtn = document.getElementById('openSheetBtn');
+      const closeBtn = document.getElementById('closeSheetBtn');
+
+      function openSheet() {
+        sheet.classList.add('is-open');
+        backdrop.classList.add('is-open');
+        openBtn.setAttribute('aria-expanded', 'true');
+      }
+      function closeSheet() {
+        sheet.classList.remove('is-open');
+        backdrop.classList.remove('is-open');
+        openBtn.setAttribute('aria-expanded', 'false');
+      }
+      openBtn.addEventListener('click', openSheet);
+      closeBtn.addEventListener('click', closeSheet);
+      backdrop.addEventListener('click', closeSheet);
+      document.querySelectorAll('[data-sheet-close]').forEach((a) => a.addEventListener('click', closeSheet));
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
+    })();
+  </script>
+</body>
+</html>
