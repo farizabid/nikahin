@@ -11,13 +11,17 @@ Aturan ini khusus untuk workspace ini dan **meng-override bagian routing otomati
 - Plugin lokal `dev-team` (role `pm`, `lead`, `uiux`, `dev`, `qa`, `devops`) **hanya** diaktifkan saat user secara eksplisit memanggilnya (misal: *"pakai mode tim"*, *"panggil tim"*, *"dev-team"*, atau menyebut role tertentu).
 - Jika user tidak memanggil tim, kerjakan langsung di agent utama.
 
-## 3. Disiplin Eksekusi yang Tetap Berlaku
+## 3. Disiplin Eksekusi & Mode Compact (Wajib)
+- **Prioritas Konteks Ringkas (`Compact-First`):** Jaga konteks tetap bersih dan ringan. Setiap selesai 1 milestone/Story (atau sebelum konteks menumpuk panjang), perbarui `docs/STATE.md` terlebih dahulu lalu rekomendasikan user menjalankan `/compact` agar sesi tetap cepat & stabil tanpa kehilangan memori proyek.
+- **Recovery Pasca-`/compact` / Sesi Baru:** Selalu baca `docs/STATE.md` terlebih dahulu untuk memulihkan status fase, keputusan terkunci, dan peta ID Notion sebelum meminta info ulang ke user atau melakukan search ulang.
 - **Hemat token saat baca file:** Jangan baca file utuh jika > 300 baris; gunakan range `StartLine` & `EndLine`.
+- **Handoff Subagent Padat:** Kirim hanya kontrak relevan (AC, File Ownership, path `docs/`) ke subagent, bukan log mentah panjang; tutup/bersihkan subagent lama yang sudah selesai fase bila tidak dilanjutkan.
 - **Anti-loop (Max 2 Retries):** Jika build/compile/test gagal 2 kali berturut-turut, berhenti dan laporkan akar masalah ke user sebelum mencoba perbaikan berikutnya.
 - **Respon ringkas:** Langsung ke analisis, perubahan, atau aksi teknis tanpa basa-basi.
 
 ## 4. SDLC, Living Docs & Notion Source of Truth
-- Kontrak SDLC (DoR, DoD, alur status, vertical slice, design tooling gratis): `docs/SDLC.md`
-- Konvensi git, commit, dan struktur dokumen: `docs/CONVENTIONS.md`
-- Living context repo: `docs/ARCHITECTURE.md` & `docs/DESIGN_SYSTEM.md`
-- Notion Project Home (`42ce5c2a-f03e-8166-8d7c-ecfa86c49be3`): `Jira Board — Issues & Sprints` (`collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`), `Tosca QA — Test Cases & Execution` (`collection://42ce5c2a-f03e-814e-b4be-000b4499b5dc`), & `Confluence Docs — Specs & ADRs` (`collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`). Saat menjalankan story/task nyata, sinkronkan status tiket, hasil eksekusi test case, & bukti verifikasi ke Notion.
+- **State & Handover terkini:** `docs/STATE.md` *(wajib update setiap selesai milestone/Story)*
+- **Kontrak SDLC (PM-First Gate, DoR, DoD, Hierarki Project Lead):** `docs/SDLC.md`
+- **Konvensi git, commit, & struktur dokumen:** `docs/CONVENTIONS.md`
+- **Living context repo:** `docs/prd/PRD-wedding-planner.md`, `docs/prd/USER-STORIES-MVP.md`, `docs/ARCHITECTURE.md`, `docs/adr/ADR-001-tech-stack-and-mobile-ready-api.md`, & `docs/DESIGN_SYSTEM.md`
+- **Notion Project Home (`42ce5c2a-f03e-8166-8d7c-ecfa86c49be3`):** `Jira Board — Issues & Sprints` (`collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`), `Tosca QA — Test Cases & Execution` (`collection://42ce5c2a-f03e-814e-b4be-000b4499b5dc`), & `Confluence Docs — Specs & ADRs` (`collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`). Saat menjalankan story/task nyata, sinkronkan status tiket, hasil eksekusi test case, & bukti verifikasi ke Notion.
