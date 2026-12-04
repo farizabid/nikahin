@@ -1,0 +1,75 @@
+# SDLC Charter — Wedding Planner
+
+Dokumen ini adalah kontrak kerja resmi yang wajib dipatuhi Main Agent (Orchestrator) dan seluruh role `dev-team` (`pm`, `lead`, `uiux`, `dev`, `qa`, `devops`).
+
+---
+
+## 1. Notion Source of Truth (Real Task & Spec Tracking)
+
+- **Project Home:** https://app.notion.com/p/42ce5c2af03e81668d7cecfa86c49be3?pvs=204 (`page_id`: `42ce5c2a-f03e-8166-8d7c-ecfa86c49be3`)
+- **Tasks & Stories DB (`SDLC Board`):** https://app.notion.com/p/42ce5c2af03e810c9f92eaf1e3090cf5 (`data_source_id`: `collection://42ce5c2a-f03e-8161-8eda-000b402ecad7`, prefix ID: `WED-`)
+- **Specs & ADRs DB:** https://app.notion.com/p/42ce5c2af03e81e29182fd7ce04c895b (`data_source_id`: `collection://42ce5c2a-f03e-81c1-97ba-000bfb182388`)
+
+### Aturan Sinkronisasi Terpusat (Centralized Sync)
+- **Main Agent (Orchestrator)** adalah satu-satunya pihak yang meng-update status tiket & dokumen di Notion (via MCP `notion_notion`) pada setiap pergantian fase agar konsisten dan tidak tumpang tindih antar subagent.
+- Setiap tiket yang dikerjakan wajib memiliki **ID (`WED-x`)**, **`Owner Role`**, **`Git Branch`**, dan ringkasan **`Verification`** sebelum pindah ke `Done`.
+- Bug yang ditemukan `qa` (jika `REJECT` atau di luar scope story berjalan) dicatat sebagai item `Type: Bug` dengan `Severity` (`Blocker` / `Major` / `Minor`).
+
+---
+
+## 2. Alur Status SDLC & Gerbang Kualitas
+
+```text
+Backlog → Refining (PM) → Ready (Lead + User) → In Progress (UIUX/Dev/DevOps) → In QA (QA) → Lead Review (Lead) → Done
+```
+
+| Status | Pemilik Fase | Aksi Wajib | Syarat Keluar |
+| :--- | :--- | :--- | :--- |
+| `Backlog` | User / PM | Ide/kebutuhan mentah masuk daftar. | Dipilih untuk dikerjakan. |
+| `Refining` | `pm` | Susun Lean PRD (`create-prd`) atau User Story + AC (`user-stories`). | Story lolos 3 C's + INVEST & AC terukur. |
+| `Ready` | `lead` + User | `lead` buat Blueprint + **File Ownership**; tampilkan **Checkpoint #1** ke user. | **DoR terpenuhi** & user menyetujui. |
+| `In Progress` | `uiux` / `dev` / `devops` | Implementasi per **vertical slice** di branch fitur; `dev` terapkan TDD untuk logic kritis. | Build + unit test hijau + bukti verifikasi. |
+| `In QA` | `qa` | Uji semua AC, edge case, regresi, security dasar, & browser audit (`webapp-qa`). | `VERDICT: PASS` (0 `Blocker`, 0 `Major`). |
+| `Lead Review` | `lead` | Audit 2 sumbu (`code-review`: Standards + Spec) & security boundary. | `VERDICT: APPROVE`. |
+| `Done` | Orchestrator | Update Living Docs (`docs/`), tutup tiket Notion + bukti verifikasi, laporan ke user. | **DoD terpenuhi**. |
+
+### Definition of Ready (DoR)
+Coding **dilarang dimulai** sebelum:
+1. Ada tiket di `Tasks & Stories` Notion dengan Story & Acceptance Criteria terukur.
+2. Ada Blueprint teknis & pembagian File Ownership dari `lead` (untuk Track 2 & 3).
+3. User menyetujui rencana di Checkpoint #1 (kecuali user eksplisit meminta eksekusi langsung).
+
+### Definition of Done (DoD)
+Tiket **dilarang dipindah ke `Done`** sebelum:
+1. Compile/build, lint, dan unit test lulus dengan bukti perintah nyata.
+2. `qa` memberi **`VERDICT: PASS`** (tidak ada bug `Blocker` atau `Major` terbuka).
+3. `lead` memberi **`VERDICT: APPROVE`** pada final review.
+4. Living docs terkait di `docs/` & properti tiket Notion (`Status`, `Git Branch`, `Verification`) sudah diperbarui.
+
+### Aturan Anti-Loop & Eskalasi
+- Jika `qa` memberi `VERDICT: REJECT`, tiket kembali ke `In Progress` (`dev` atau `uiux`) untuk perbaikan akar masalah.
+- Maksimal **2 putaran perbaikan**; jika masih gagal, **STOP** dan eskalasi bukti akar masalah ke user.
+
+---
+
+## 3. Strategi Tool Desain Gratis (Alternatif Figma)
+
+1. **Default Utama — Code-First UI Preview (`uiux` + `unslop`):**
+   - `uiux` langsung menetapkan 5 baris *Direction* di [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md) dan membangun komponen/halaman preview interaktif nyata yang bisa langsung dibuka di browser. Nol friksi handoff gambar → kode.
+2. **Desain Visual Kolaboratif Gratis — [Penpot](https://penpot.app):**
+   - Open-source, gratis tanpa batas file/board, native CSS Grid/Flexbox & W3C Design Tokens. Simpan link board Penpot di kolom `External Link` pada database `Specs & ADRs` Notion dan di [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md).
+3. **Wireframe & User Flow Cepat — [Excalidraw](https://excalidraw.com):**
+   - Gratis, ringan, cocok untuk sketsa flow halaman, ERD cepat, atau wireframe low-fi sebelum implementasi.
+
+---
+
+## 4. Standar Severity Bug (`qa`)
+
+- **`Blocker`:** Crash, kehilangan data, celah keamanan, atau AC utama gagal total. **Wajib diperbaiki sebelum `Done`.**
+- **`Major`:** Alur utama terganggu, bug UI parah/overflow di mobile, atau validasi penting gagal. **Wajib diperbaiki sebelum `Done`.**
+- **`Minor`:** Polish kosmetik kecil atau edge case non-kritis. Boleh dicatat sebagai tiket `Bug (Minor)` di `Backlog` atas persetujuan user tanpa memblokir rilis.
+
+---
+
+## 5. Ritme Delivery: Vertical Slice
+Setiap Story dikerjakan sebagai **1 irisan vertikal utuh** (Skema/Data → API/Logic → UI → QA → Done) agar tiap selesai 1 tiket selalu ada fitur nyata yang bisa langsung dicoba user, bukan menumpuk backend/frontend setengah jadi.

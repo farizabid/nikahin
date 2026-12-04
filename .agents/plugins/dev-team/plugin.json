@@ -1,0 +1,11 @@
+{
+  "name": "dev-team",
+  "displayName": "Dev Team Workflow",
+  "description": "Opt-in multi-role engineering team (PM, Lead, UI/UX, Dev, QA, DevOps) with adaptive workflow tracks and curated specialist skills (create-prd, user-stories, code-review, unslop, test-driven-development, docker-review, pipeline-review).",
+  "version": "1.0.0",
+  "suggestedPrompts": [
+    "Pakai mode tim untuk merancang dan membangun fitur baru dari awal",
+    "Panggil tim (track cepat) untuk perbaiki bug dan verifikasi QA",
+    "Minta PM bikin Acceptance Criteria dan Lead bikin blueprint teknis untuk fitur ini"
+  ]
+}
