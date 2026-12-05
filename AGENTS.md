@@ -22,7 +22,7 @@ Aturan ini khusus untuk workspace ini dan **meng-override bagian routing otomati
   - Role ringan (`pm`, `qa`, `devops`) berjalan di `model: flash`; hanya `dev` & `uiux` memakai `model: inherit`.
   - Main Agent menjalankan peran Project Lead & Code Review langsung (jangan spawn subagent `lead` terpisah kecuali user meminta eksplisit).
   - Sinkronisasi Notion maksimal 2 titik per Story (mulai & selesai).
-  - Prototype/UI maksimal 1 file ringkas (Tailwind, ≤400 baris) + wajib riset referensi web serupa & *Visual Self-Check* PNG sebelum diserahkan ke user.
+  - Desain UI: kunci arah visual dengan `image-generator` mockup dulu lalu langsung implementasi di `Next.js + Tailwind + shadcn/ui + Framer Motion` (hindari prototype HTML statis buangan).
 
 ## 4. SDLC, Living Docs & Notion Source of Truth
 - **State & Handover terkini:** `docs/STATE.md` *(wajib update setiap selesai milestone/Story)*

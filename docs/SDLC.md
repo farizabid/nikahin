@@ -62,16 +62,13 @@ Tiket **dilarang dipindah ke `Done`** sebelum:
 
 ---
 
-## 3. Strategi Tool Desain Gratis & Visual Quality Gate (Alternatif Figma)
+## 3. Strategi Desain & Visual Quality Gate (Hemat Token, Kualitas Tinggi)
 
-1. **Gerbang Riset Referensi Web Serupa (Wajib Sebelum Desain):**
-   - Sebelum `uiux` mulai mendesain layar/arah visual baru, wajib mencari referensi web/aplikasi nyata yang sejenis & sesuai selera visual user (mis. *modern, clinical, classy* ala Mercury / Attio / Linear Light / Stripe + produk wedding/event modern), lalu menyepakati referensinya dulu sebelum menulis kode UI.
-2. **Default Utama — 1 Desain Fokus + Wajib *Visual Self-Check*:**
-   - Fokus pada **1 desain tajam** (tidak membuat banyak file variasi setengah matang).
-   - Setiap prototype/layar wajib dirender ke screenshot PNG (Desktop & Mobile `390px`) dan **diinspeksi visual secara nyata** oleh `uiux` / Project Lead sebelum diserahkan ke user.
-3. **Alat Tambahan Gratis (Opsional):**
-   - **[Excalidraw](https://excalidraw.com):** untuk wireframe low-fi & user flow cepat (`.excalidraw` di repo).
-   - **[Penpot](https://penpot.app):** untuk kolaborasi visual manual jika dibutuhkan (simpan link di `Confluence Docs` Notion & [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)).
+1. **Referensi Nyata + High-Fidelity Visual Mockup (`image-generator`):**
+   - Sebelum menulis kode UI untuk layar/tema baru, kunci arah visual dengan referensi nyata user lalu generate **high-fidelity visual mockup PNG** lewat `image-generator` (Desktop + Mobile) untuk disetujui user dulu.
+   - **Dilarang membuat prototype HTML statis buangan** berulang-ulang — setelah mockup disetujui, langsung implementasi di komponen produksi (`Next.js + Tailwind + shadcn/ui + Framer Motion + aset gambar asli`).
+2. **Visual Verification pada Kode Produksi:**
+   - Setiap fitur UI produksi yang selesai diverifikasi di browser (`localhost` / Preview URL) pada viewport Desktop & Mobile `390px` (bebas overflow, kontras AA).
 
 ---
 
