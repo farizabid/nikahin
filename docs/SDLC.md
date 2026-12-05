@@ -62,11 +62,12 @@ Tiket **dilarang dipindah ke `Done`** sebelum:
 
 ---
 
-## 3. Strategi Desain & Visual Quality Gate (Hemat Token, Kualitas Tinggi)
+## 3. Strategi Desain & Visual Quality Gate (Penpot Free Unlimited)
 
-1. **Referensi Nyata + High-Fidelity Visual Mockup (`image-generator`):**
-   - Sebelum menulis kode UI untuk layar/tema baru, kunci arah visual dengan referensi nyata user lalu generate **high-fidelity visual mockup PNG** lewat `image-generator` (Desktop + Mobile) untuk disetujui user dulu.
-   - **Dilarang membuat prototype HTML statis buangan** berulang-ulang — setelah mockup disetujui, langsung implementasi di komponen produksi (`Next.js + Tailwind + shadcn/ui + Framer Motion + aset gambar asli`).
+1. **Alat Desain Resmi — Penpot (`penpot.app`, 100% Gratis Unlimited):**
+   - Desain visual layar, komponen, & Design Tokens dikerjakan/dikunci di **Penpot** (bisa memanfaatkan template gratis atau impor UI kit).
+   - Export **PNG layar** + **Design Tokens JSON / SVG aset** ke `docs/design/penpot/` (atau kirim di chat) sebagai kontrak 1:1 sebelum implementasi UI di Next.js + Tailwind + `shadcn/ui` + `Framer Motion`.
+   - **Dilarang membuat prototype HTML statis buangan.**
 2. **Visual Verification pada Kode Produksi:**
    - Setiap fitur UI produksi yang selesai diverifikasi di browser (`localhost` / Preview URL) pada viewport Desktop & Mobile `390px` (bebas overflow, kontras AA).
 

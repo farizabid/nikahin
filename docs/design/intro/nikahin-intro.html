@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nikahin — Production Web Intro Asset</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500;1,600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #FFFFFF;
+    --navy: #122344;
+    --gold: #C89F52;
+    --gold-l: #EAD093;
+    --gold-d: #9A7124;
+    --muted: #6C7484;
+    --serif: 'Cormorant Garamond', 'Palatino Linotype', Georgia, serif;
+    --sans: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); font-family: var(--sans); }
+
+  .stage {
+    position: relative; width: 100vw; height: 100vh; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background:
+      radial-gradient(62% 52% at 50% 48%, rgba(238, 214, 158, 0.14) 0%, rgba(255, 255, 255, 0) 72%),
+      #FFFFFF;
+  }
+
+  /* Cinematic Warm Sunlit Rays (Makoto Shinkai Atmosphere) */
+  .sunbeam {
+    position: absolute; inset: -12%; pointer-events: none; z-index: 1; opacity: 0;
+    background:
+      radial-gradient(ellipse 40% 30% at 50% 48%, rgba(242, 214, 148, 0.28), transparent 72%),
+      conic-gradient(from 215deg at 50% 46%, transparent 0deg, rgba(245, 224, 168, 0.08) 18deg, transparent 38deg, rgba(245, 224, 168, 0.06) 72deg, transparent 105deg);
+    will-change: opacity, transform;
+  }
+
+  /* Layered Anime Petals & Melati Blossoms Canvases (Back + Front Depth of Field) */
+  #petalsBack { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+  #petalsFront { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
+
+  /* Full-Bleed Edge-to-Edge Anime Hands Layer */
+  .hands-layer {
+    position: absolute; inset: 0; width: 100vw; height: 100vh;
+    z-index: 4; pointer-events: none; overflow: hidden;
+  }
+  .groom-rig {
+    position: absolute; top: 50%; left: 0; width: 64vw;
+    will-change: transform, opacity, filter;
+  }
+  .groom-rig img {
+    display: block; width: 100%; height: auto;
+    user-select: none;
+  }
+  /* Welded in pure % directly onto the painted ring (78.2%, 53.8%) -> IMPOSSIBLE to ever drift! */
+  .ring-mask {
+    position: absolute; left: 78.2%; top: 53.8%;
+    width: 4.8%; height: 11.2%;
+    transform: translate(-50%, -50%) rotate(14deg);
+    background: radial-gradient(ellipse at center, #FFFFFF 64%, rgba(255,255,255,0) 100%);
+    border-radius: 50%; opacity: 0; pointer-events: none;
+  }
+  .hand-bride {
+    position: absolute; top: 50%; right: 0; width: 64vw; height: auto;
+    user-select: none;
+    will-change: transform, opacity, filter;
+  }
+
+  /* Dynamic Luminous Halo Following the Single Continuous Hero Ring */
+  .ring-halo {
+    position: fixed; left: 0; top: 0; z-index: 7; pointer-events: none;
+    width: 170px; height: 170px; margin-left: -85px; margin-top: -85px;
+    opacity: 0; will-change: transform, opacity;
+  }
+
+  /* THE SINGLE CONTINUOUS HERO RING (Lifts directly out of groom's fingertips -> becomes logo right ring!) */
+  .flying-ring-wrap {
+    position: fixed; left: 0; top: 0; z-index: 9; pointer-events: none;
+    width: 64px; height: 64px; margin-left: -32px; margin-top: -32px;
+    perspective: 420px; opacity: 0; will-change: transform, opacity;
+  }
+  .flying-ring-svg {
+    width: 100%; height: 100%; display: block;
+    filter: drop-shadow(0 0 10px rgba(232, 201, 127, 0.65));
+    will-change: transform;
+  }
+
+  /* Final Brand Lockup (Always crisp above floating petals!) */
+  .brand-lockup {
+    position: relative; z-index: 14;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+  }
+  .emblem-wrap { width: 132px; height: 92px; position: relative; }
+  .target-ring-slot {
+    position: absolute; left: 53px; top: 27px; width: 54px; height: 54px;
+    pointer-events: none;
+  }
+
+  .wordmark {
+    font-family: var(--serif); font-size: clamp(56px, 6.8vw, 84px); font-weight: 600;
+    line-height: 0.98; letter-spacing: 0.015em; margin-top: 8px;
+    opacity: 0; will-change: transform, opacity;
+  }
+  .wordmark .nikah { color: var(--navy); }
+  .wordmark .in {
+    font-style: italic; font-weight: 600;
+    background: linear-gradient(135deg, #B18432 0%, #D9B366 50%, #9E7324 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    padding-right: 4px;
+  }
+
+  .divider { display: flex; align-items: center; gap: 14px; margin: 14px 0 12px; opacity: 0; }
+  .div-line { width: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--gold), transparent); }
+  .div-gem { width: 6px; height: 6px; background: var(--gold); transform: rotate(45deg) scale(0); }
+
+  .slogan {
+    font-family: var(--sans); font-size: clamp(14.5px, 1.5vw, 18px); font-weight: 500;
+    letter-spacing: 0.08em; color: var(--muted); opacity: 0;
+  }
+
+  .cta-wrap {
+    margin-top: 28px; opacity: 0; display: flex; flex-direction: column; align-items: center; gap: 14px;
+    pointer-events: none;
+  }
+  .cta-wrap.ready { pointer-events: auto; }
+  .cta-btn {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: linear-gradient(135deg, #1A315D 0%, var(--navy) 100%);
+    color: #FFFFFF; border: 1px solid rgba(233, 206, 142, 0.52);
+    padding: 14px 36px; border-radius: 999px;
+    font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: 0.03em;
+    box-shadow: 0 16px 34px -12px rgba(18, 35, 68, 0.44);
+    cursor: pointer; transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
+  }
+  .cta-btn:hover { transform: translateY(-2px); box-shadow: 0 20px 40px -12px rgba(18, 35, 68, 0.56); }
+  .cta-arrow { color: var(--gold-l); font-size: 16px; transition: transform 0.25s ease; }
+  .cta-btn:hover .cta-arrow { transform: translateX(3px); }
+  .replay-link {
+    border: 0; background: none; color: #9BA3B0; font-size: 12px; font-weight: 500;
+    cursor: pointer; letter-spacing: 0.04em; transition: color 0.2s ease;
+  }
+  .replay-link:hover { color: var(--navy); }
+
+  @media (max-width: 768px) {
+    .groom-rig, .hand-bride { width: 66vw; }
+    .emblem-wrap { transform: scale(0.88); }
+    .wordmark { font-size: 52px; }
+    .slogan { font-size: 14px; }
+    .cta-btn { padding: 13px 30px; font-size: 14.5px; }
+  }
+</style>
+</head>
+<body>
+  <div class="stage">
+    <div class="sunbeam" id="sunbeam"></div>
+    <canvas id="petalsBack"></canvas>
+
+    <!-- Full-Bleed Anime Hands (True Transparent PNGs -> Zero Background Seam!) -->
+    <div class="hands-layer">
+      <div class="groom-rig" id="groomRig">
+        <img id="groomHand" src="assets/hand-groom.png" alt="Tangan mempelai pria berjas navy dan manset kemeja putih membawa cincin" />
+        <div class="ring-mask" id="ringMask" aria-hidden="true"></div>
+      </div>
+      <img class="hand-bride" id="brideHand" src="assets/hand-bride.png" alt="Tangan mempelai wanita berkebaya brokat putih menyambut cincin" />
+    </div>
+
+    <!-- Luminous Star-Flare Halo that travels with the ring -->
+    <svg class="ring-halo" id="ringHalo" viewBox="0 0 180 180" fill="none" aria-hidden="true">
+      <defs>
+        <radialGradient id="haloGrad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#FFFDF5" stop-opacity="0.95"/>
+          <stop offset="32%" stop-color="#EAD093" stop-opacity="0.58"/>
+          <stop offset="100%" stop-color="#EAD093" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <circle cx="90" cy="90" r="82" fill="url(#haloGrad)"/>
+      <path d="M90 16 L93.2 83.5 L164 90 L93.2 96.5 L90 164 L86.8 96.5 L16 90 L86.8 83.5 Z" fill="#FFF9E6" opacity="0.9"/>
+    </svg>
+
+    <!-- THE SINGLE CONTINUOUS HERO RING -->
+    <div class="flying-ring-wrap" id="flyingWrap">
+      <svg class="flying-ring-svg" id="flyingSvg" viewBox="0 0 64 64" fill="none">
+        <defs>
+          <linearGradient id="flyGold" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#F6E4B4"/>
+            <stop offset="48%" stop-color="#C89F52"/>
+            <stop offset="100%" stop-color="#9A7124"/>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="24" stroke="url(#flyGold)" stroke-width="5.2"/>
+        <circle cx="32" cy="32" r="20.4" stroke="#FFF4D4" stroke-width="1" opacity="0.85"/>
+      </svg>
+    </div>
+
+    <!-- Final Brand Lockup -->
+    <div class="brand-lockup" aria-label="Nikahin — Nikahin tanpa ribet">
+      <div class="emblem-wrap">
+        <div class="target-ring-slot" id="targetSlot"></div>
+        <svg width="132" height="92" viewBox="0 0 132 92" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="emGold" x1="16" y1="16" x2="114" y2="82" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#EAD093"/>
+              <stop offset="50%" stop-color="#C89F52"/>
+              <stop offset="100%" stop-color="#9A7124"/>
+            </linearGradient>
+          </defs>
+          <!-- Partner Left Ring (draws itself gracefully via stroke-dashoffset!) -->
+          <g id="emLeftGroup" style="opacity:0">
+            <circle id="emLeftCircle" cx="48" cy="54" r="24" stroke="url(#emGold)" stroke-width="5.2" stroke-dasharray="151" stroke-dashoffset="151" stroke-linecap="round"/>
+            <circle cx="48" cy="54" r="20.4" stroke="#F7E5B8" stroke-width="0.9" opacity="0.72"/>
+          </g>
+          <!-- Right Ring (Seamless handoff from #flyingWrap at exact same coordinates!) -->
+          <g id="emRightGroup" style="opacity:0">
+            <circle cx="80" cy="54" r="24" stroke="url(#emGold)" stroke-width="5.2"/>
+            <circle cx="80" cy="54" r="20.4" stroke="#F7E5B8" stroke-width="0.9" opacity="0.75"/>
+          </g>
+          <!-- Over-under interlocking weave arc -->
+          <path id="emWeave" d="M62 34.4 A24 24 0 0 1 71.5 59" stroke="url(#emGold)" stroke-width="5.4" stroke-linecap="round" style="opacity:0"/>
+          <!-- Crown Solitaire Diamond -->
+          <g id="emDiamond" style="opacity:0;transform-origin:80px 24px">
+            <polygon points="80,14 88.5,22 80,30 71.5,22" fill="url(#emGold)"/>
+            <polygon points="80,14 88.5,22 80,22" fill="#FFF7DF"/>
+            <polygon points="80,14 71.5,22 80,22" fill="#EBD092"/>
+            <path id="emGlint" d="M80 4 L81.5 10.5 L88 12 L81.5 13.5 L80 20 L78.5 13.5 L72 12 L78.5 10.5 Z" fill="#EAD093"/>
+          </g>
+        </svg>
+      </div>
+
+      <h1 class="wordmark" id="wordmark"><span class="nikah">Nikah</span><span class="in">in</span></h1>
+      <div class="divider" id="divider">
+        <span class="div-line" id="divL"></span>
+        <span class="div-gem" id="divGem"></span>
+        <span class="div-line" id="divR"></span>
+      </div>
+      <p class="slogan" id="slogan">Nikahin tanpa ribet</p>
+
+      <div class="cta-wrap" id="ctaWrap">
+        <button class="cta-btn" type="button" onclick="onGetStarted()">
+          <span>Get Started</span>
+          <span class="cta-arrow">→</span>
+        </button>
+        <button class="replay-link" type="button" onclick="replay()">↺ Putar ulang intro</button>
+      </div>
+    </div>
+
+    <canvas id="petalsFront"></canvas>
+  </div>
+
+<script>
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const seg = (t, s, e) => clamp((t - s) / (e - s));
+  const easeOutQuint = x => 1 - Math.pow(1 - x, 5);
+  const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+  const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const seeded = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+  const el = {
+    sunbeam: document.getElementById('sunbeam'),
+    groomRig: document.getElementById('groomRig'),
+    groom: document.getElementById('groomHand'),
+    bride: document.getElementById('brideHand'),
+    ringMask: document.getElementById('ringMask'),
+    halo: document.getElementById('ringHalo'),
+    flyWrap: document.getElementById('flyingWrap'),
+    flySvg: document.getElementById('flyingSvg'),
+    targetSlot: document.getElementById('targetSlot'),
+    emLeftGroup: document.getElementById('emLeftGroup'),
+    emLeftCircle: document.getElementById('emLeftCircle'),
+    emRightGroup: document.getElementById('emRightGroup'),
+    emWeave: document.getElementById('emWeave'),
+    emDiamond: document.getElementById('emDiamond'),
+    wordmark: document.getElementById('wordmark'),
+    divider: document.getElementById('divider'),
+    divL: document.getElementById('divL'),
+    divR: document.getElementById('divR'),
+    divGem: document.getElementById('divGem'),
+    slogan: document.getElementById('slogan'),
+    ctaWrap: document.getElementById('ctaWrap'),
+    cvBack: document.getElementById('petalsBack'),
+    cvFront: document.getElementById('petalsFront')
+  };
+
+  const ctxB = el.cvBack.getContext('2d');
+  const ctxF = el.cvFront.getContext('2d');
+  const snapParam = new URLSearchParams(location.search).get('t');
+  const snapTargetSec = snapParam !== null ? parseFloat(snapParam) / 1000 : null;
+  let W = 1440, H = 900;
+  function resize() {
+    W = el.cvBack.width = el.cvFront.width = window.innerWidth;
+    H = el.cvBack.height = el.cvFront.height = window.innerHeight;
+    capturedRingOrigin = null;
+    if (snapTargetSec !== null) {
+      renderFrame(Math.min(snapTargetSec, 2.02));
+      renderFrame(snapTargetSec);
+    }
+  }
+  window.addEventListener('resize', resize);
+
+  // Draw a true 5-petal Indonesian melati blossom (clearly visible warm ivory + gold rim on pure white!)
+  function drawBlossom(ctx, x, y, r, rot, alpha, tilt) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot); ctx.scale(1, 0.58 + 0.42 * Math.abs(Math.cos(tilt)));
+    ctx.globalAlpha = alpha;
+    ctx.shadowColor = 'rgba(195, 152, 72, 0.28)';
+    ctx.shadowBlur = 6;
+    for (let k = 0; k < 5; k++) {
+      ctx.save();
+      ctx.rotate((k * Math.PI * 2) / 5);
+      ctx.fillStyle = '#FBF3E2';
+      ctx.strokeStyle = 'rgba(200, 159, 82, 0.62)';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.66, r * 0.44, r * 0.7, 0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#D4A44C';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Draw a curved anime bridal petal with 3D fluttering tumble
+  function drawPetal(ctx, x, y, r, rot, alpha, tilt, color) {
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.scale(1, 0.4 + 0.6 * Math.abs(Math.sin(tilt)));
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(0, -r);
+    ctx.bezierCurveTo(r * 0.95, -r * 0.55, r * 0.85, r * 0.7, 0, r);
+    ctx.bezierCurveTo(-r * 0.85, r * 0.7, -r * 0.95, -r * 0.55, 0, -r);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Rich 3-layer Makoto Shinkai / Violet Evergarden Blossom & Bokeh Field (64 lush elements!)
+  function drawAtmosphere(t, originX, originY) {
+    ctxB.clearRect(0, 0, W, H);
+    ctxF.clearRect(0, 0, W, H);
+
+    // 1. Background warm sunlit champagne bokeh orbs
+    for (let i = 0; i < 16; i++) {
+      const bx = ((seeded(i + 1) * W) + t * (10 + seeded(i + 15) * 14)) % (W + 120) - 60;
+      const by = ((seeded(i + 30) * H) + Math.sin(t * 0.7 + i) * 24 + H) % H;
+      const br = 20 + seeded(i + 45) * 38;
+      const g = ctxB.createRadialGradient(bx, by, 0, bx, by, br);
+      g.addColorStop(0, 'rgba(232, 198, 122, 0.26)');
+      g.addColorStop(1, 'rgba(232, 198, 122, 0)');
+      ctxB.fillStyle = g;
+      ctxB.beginPath(); ctxB.arc(bx, by, br, 0, Math.PI * 2); ctxB.fill();
+    }
+
+    // 2. Continuous grand drifting bridal petals & white melati blossoms (48 items across back & front)
+    const pScale = W <= 768 ? 0.65 : 1;
+    const palette = ['#E8C97F', '#F2C6CE', '#EAD7AE', '#F6D8DF', '#D9AE59'];
+    for (let i = 0; i < 48; i++) {
+      const front = i % 3 === 0;
+      const ctx = front ? ctxF : ctxB;
+      const speedX = (front ? 48 : 26) + seeded(i + 60) * 40;
+      const speedY = (front ? 24 : 13) + seeded(i + 80) * 20;
+      const x = ((seeded(i + 100) * (W + 140)) + t * speedX) % (W + 140) - 70;
+      const y = ((seeded(i + 150) * (H + 120)) + t * speedY + Math.sin(t * 1.45 + i) * 22) % (H + 120) - 60;
+      const rot = seeded(i + 200) * 6.28 + t * (seeded(i + 240) - 0.5) * 2.1;
+      const tilt = seeded(i + 280) * 6.28 + t * (1.2 + seeded(i + 320) * 1.8);
+      const isBlossom = i % 4 === 0;
+      const size = ((front ? 7.5 : 5.2) + seeded(i + 360) * (front ? 6.0 : 4.0)) * pScale;
+      const alpha = (front ? 0.88 : 0.68) * clamp(t / 0.5, 0.4, 1);
+
+      if (isBlossom) drawBlossom(ctx, x, y, size * 1.18, rot, alpha, tilt);
+      else drawPetal(ctx, x, y, size, rot, alpha, tilt, palette[i % palette.length]);
+    }
+
+    // 3. Grand Blossom & Golden Stardust Swell as the Ring Lifts Out of His Fingers (t = 1.85s .. 4.6s)
+    if (t >= 1.85 && t <= 4.6) {
+      const dt = t - 1.85;
+      const life = clamp(1 - dt / 2.65, 0, 1);
+      const spread = easeOutCubic(clamp(dt / 1.9, 0, 1));
+      for (let i = 0; i < 34; i++) {
+        const ang = (i / 34) * Math.PI * 2 + seeded(i + 410) * 0.4;
+        const dist = (32 + seeded(i + 450) * (W <= 768 ? 165 : 290)) * spread;
+        const px = originX + Math.cos(ang) * dist + dt * 26;
+        const py = originY + Math.sin(ang) * dist - dt * 44 + Math.sin(dt * 3 + i) * 8;
+        const r = (5 + seeded(i + 490) * 6.5) * (0.45 + 0.55 * life) * pScale;
+        const rot = ang + dt * 2.4;
+        const tilt = i + dt * 3.1;
+        if (i % 3 === 0) drawBlossom(ctxF, px, py, r * 1.12, rot, life * 0.92, tilt);
+        else drawPetal(ctxF, px, py, r, rot, life * 0.88, tilt, i % 2 === 0 ? '#DFB65E' : '#F3C5CE');
+      }
+    }
+  }
+
+  // Unified Seamless Timeline Engine (t in seconds)
+  let capturedRingOrigin = null;
+  function renderFrame(t) {
+    // 1. Sunlit Atmosphere
+    const sunOp = t < 2.2 ? lerp(0, 0.92, easeOutCubic(seg(t, 0.2, 2.0))) : lerp(0.92, 0.38, easeInOutCubic(seg(t, 2.2, 4.4)));
+    el.sunbeam.style.opacity = sunOp.toFixed(3);
+
+    // 2. Full-Bleed Anime Hands (Responsive mobile 390px math + unchanged Desktop flow!)
+    const isMob = W <= 768;
+    const approach = easeOutQuint(seg(t, 0.0, 2.05));
+    const handsFade = easeInOutCubic(seg(t, 2.15, 3.25));
+    const breath = Math.sin(t * 1.5) * 0.45;
+
+    const groomEndX = isMob ? -8.5 : -5.6;
+    const brideEndX = isMob ? 15.0 : 12.2;
+    const groomX = lerp(-34, groomEndX, approach) - handsFade * 3.2;
+    const groomY = -52 + breath + handsFade * 2.4;
+    const brideX = lerp(40, brideEndX, approach) + handsFade * 3.2;
+    const brideY = -48 - breath * 0.8 + handsFade * 2.4;
+    const handAlpha = clamp(seg(t, 0.0, 0.45)) * (1 - handsFade);
+    const handBlur = (1 - clamp(seg(t, 0.0, 0.4))) * 2 + handsFade * 5.5;
+
+    el.groomRig.style.transform = `translate(${groomX.toFixed(2)}%, ${groomY.toFixed(2)}%)`;
+    el.groomRig.style.opacity = handAlpha.toFixed(3);
+    el.groomRig.style.filter = handBlur > 0.1 ? `blur(${handBlur.toFixed(1)}px)` : 'none';
+
+    el.bride.style.transform = `translate(${brideX.toFixed(2)}%, ${brideY.toFixed(2)}%)`;
+    el.bride.style.opacity = handAlpha.toFixed(3);
+    el.bride.style.filter = handBlur > 0.1 ? `blur(${handBlur.toFixed(1)}px)` : 'none';
+
+    // 3. Measure EXACT Painted Ring Pixel Position from the welded #ringMask inside #groomRig!
+    const mRect = el.ringMask.getBoundingClientRect();
+    const gRect = el.groomRig.getBoundingClientRect();
+    const liveRingX = mRect.left + mRect.width / 2;
+    const liveRingY = mRect.top + mRect.height / 2;
+    const liveRingDiam = gRect.height * 0.088;
+
+    if (t <= 2.04 || !capturedRingOrigin) {
+      capturedRingOrigin = { x: liveRingX, y: liveRingY, d: liveRingDiam };
+    }
+
+    // Exact Destination Coordinates = Right Ring Slot of Nikahin Emblem!
+    const tRect = el.targetSlot.getBoundingClientRect();
+    const endX = tRect.left + tRect.width / 2;
+    const endY = tRect.top + tRect.height / 2;
+    const endDiam = tRect.width;
+
+    // 4. SINGLE CONTINUOUS HERO RING MOTION (Ignite directly ON painted ring -> Welded mask detaches painted ring -> Curved Grace Arc -> Emblem!)
+    const ignite = easeOutCubic(seg(t, 1.55, 2.02));
+    const flight = easeInOutCubic(seg(t, 2.02, 3.32));
+    const handoff = seg(t, 3.28, 3.42);
+
+    // Mask painted ring cleanly out of groom's fingers the instant the hero ring lifts (ZERO double ring!)
+    el.ringMask.style.opacity = clamp(seg(t, 1.96, 2.12)).toFixed(3);
+
+    // Quadratic Bézier lift curve so the ring floats gracefully UP & INWARD
+    const sx = capturedRingOrigin.x, sy = capturedRingOrigin.y;
+    const ctrlX = (sx + endX) / 2 + 24;
+    const ctrlY = Math.min(sy, endY) - 56;
+    const u = 1 - flight;
+    const curX = u * u * sx + 2 * u * flight * ctrlX + flight * flight * endX;
+    const curY = u * u * sy + 2 * u * flight * ctrlY + flight * flight * endY;
+
+    // Smooth scale & 3D perspective rotation: tilted oval in fingers -> full front-facing gold ring!
+    const curScale = lerp(capturedRingOrigin.d / 56, endDiam / 56, flight);
+    const rotY = lerp(56, 0, easeOutCubic(flight));
+    const rotZ = lerp(16, 0, easeOutCubic(flight));
+
+    const flyOp = ignite * (1 - handoff);
+    el.flyWrap.style.opacity = flyOp.toFixed(3);
+    el.flyWrap.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0) scale(${curScale.toFixed(3)})`;
+    el.flySvg.style.transform = `rotateY(${rotY.toFixed(1)}deg) rotateZ(${rotZ.toFixed(1)}deg)`;
+
+    // Luminous Star-Flare Halo smoothly follows the ring as it ignites & lifts!
+    const haloOp = seg(t, 1.5, 2.05) * (1 - easeInOutCubic(seg(t, 2.55, 3.45)));
+    const haloScale = lerp(0.45, 1.15, easeOutCubic(seg(t, 1.5, 2.6)));
+    el.halo.style.opacity = haloOp.toFixed(3);
+    el.halo.style.transform = `translate3d(${curX.toFixed(1)}px, ${curY.toFixed(1)}px, 0) scale(${haloScale.toFixed(3)}) rotate(${(t * 14).toFixed(1)}deg)`;
+
+    // 5. Seamless Handoff into Emblem Right Ring + Partner Ring Sweep + Crown Diamond
+    el.emRightGroup.style.opacity = handoff.toFixed(3);
+
+    const leftDraw = easeOutCubic(seg(t, 3.22, 4.05));
+    el.emLeftGroup.style.opacity = clamp(seg(t, 3.20, 3.45)).toFixed(3);
+    el.emLeftCircle.style.strokeDashoffset = (151 * (1 - leftDraw)).toFixed(1);
+    el.emWeave.style.opacity = clamp(seg(t, 3.55, 3.95)).toFixed(3);
+
+    const diaPop = easeOutCubic(seg(t, 3.48, 4.10));
+    el.emDiamond.style.opacity = diaPop.toFixed(3);
+    el.emDiamond.style.transform = `scale(${lerp(0.55, 1, diaPop).toFixed(3)})`;
+
+    // 6. Grand Brand Wordmark + Divider + Slogan + Get Started CTA
+    const wm = easeOutCubic(seg(t, 3.52, 4.35));
+    el.wordmark.style.opacity = wm.toFixed(3);
+    el.wordmark.style.transform = `translateY(${lerp(18, 0, wm).toFixed(1)}px)`;
+
+    const dv = easeOutCubic(seg(t, 3.85, 4.55));
+    el.divider.style.opacity = clamp(dv * 1.4).toFixed(3);
+    el.divL.style.width = el.divR.style.width = (78 * dv).toFixed(1) + 'px';
+    el.divGem.style.transform = `rotate(45deg) scale(${dv.toFixed(3)})`;
+
+    const sl = easeOutCubic(seg(t, 4.02, 4.72));
+    el.slogan.style.opacity = sl.toFixed(3);
+    el.slogan.style.transform = `translateY(${lerp(12, 0, sl).toFixed(1)}px)`;
+
+    const ct = easeOutCubic(seg(t, 4.35, 5.05));
+    el.ctaWrap.style.opacity = ct.toFixed(3);
+    el.ctaWrap.style.transform = `translateY(${lerp(14, 0, ct).toFixed(1)}px)`;
+    el.ctaWrap.classList.toggle('ready', ct > 0.85);
+
+    // 7. Lush Layered Anime Blossoms & Petals
+    drawAtmosphere(t, capturedRingOrigin.x, capturedRingOrigin.y);
+  }
+
+  let startMs = performance.now();
+  let rafId = null;
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function loop(now) {
+    const t = (now - startMs) / 1000;
+    renderFrame(t);
+    rafId = requestAnimationFrame(loop);
+  }
+
+  function replay() {
+    capturedRingOrigin = null;
+    startMs = performance.now();
+    if (!rafId) rafId = requestAnimationFrame(loop);
+  }
+
+  function onGetStarted() {
+    window.dispatchEvent(new CustomEvent('nikahin:get-started'));
+    replay();
+  }
+
+  // Wait for full layout + image load before starting/seeking so getBoundingClientRect() is 100% exact!
+  function boot() {
+    resize();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      capturedRingOrigin = null;
+      if (snapTargetSec !== null) {
+        renderFrame(Math.min(snapTargetSec, 2.02));
+        renderFrame(snapTargetSec);
+      } else if (reducedMotion) {
+        renderFrame(2.02);
+        renderFrame(5.2);
+      } else {
+        startMs = performance.now();
+        rafId = requestAnimationFrame(loop);
+      }
+    }));
+  }
+
+  window.addEventListener('load', boot, { once: true });
+</script>
+</body>
+</html>
