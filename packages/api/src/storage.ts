@@ -3,22 +3,43 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+export const MAX_VIDEO_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const PRESIGN_PUT_TTL_SECONDS = 300;
 export const PRESIGN_GET_TTL_SECONDS = 900;
+
+export const ALLOWED_VIDEO_MIME_TYPES = [
+  "video/mp4",
+  "video/webm",
+  "video/quicktime",
+] as const;
 
 export const ALLOWED_MIME_TYPES = [
   "image/jpeg",
   "image/png",
+  "image/webp",
   "application/pdf",
+  ...ALLOWED_VIDEO_MIME_TYPES,
 ] as const;
 
 export type AllowedMimeType = (typeof ALLOWED_MIME_TYPES)[number];
 
+const VIDEO_MIME_SET = new Set<string>(ALLOWED_VIDEO_MIME_TYPES);
+
 const MIME_TO_EXTENSIONS: Record<AllowedMimeType, readonly string[]> = {
   "image/jpeg": [".jpg", ".jpeg"],
   "image/png": [".png"],
+  "image/webp": [".webp"],
   "application/pdf": [".pdf"],
+  "video/mp4": [".mp4"],
+  "video/webm": [".webm"],
+  "video/quicktime": [".mov"],
 };
+
+export function getMaxBytesForMimeType(contentType: string): number {
+  return VIDEO_MIME_SET.has(contentType.trim().toLowerCase())
+    ? MAX_VIDEO_UPLOAD_BYTES
+    : MAX_UPLOAD_BYTES;
+}
 
 const BLOCKED_EXTENSIONS = new Set([
   ".svg",
@@ -104,7 +125,7 @@ export function validateUploadRequest(
   if (!(ALLOWED_MIME_TYPES as readonly string[]).includes(normalizedMime)) {
     return {
       ok: false,
-      error: "Tipe file harus JPG, PNG, atau PDF",
+      error: "Tipe file harus JPG, PNG, WebP, PDF, atau video MP4/WebM/MOV",
     };
   }
 
@@ -113,7 +134,8 @@ export function validateUploadRequest(
   if (!ext || !allowedExts.includes(ext)) {
     return {
       ok: false,
-      error: "Ekstensi file tidak cocok dengan tipe konten (hanya JPG, PNG, PDF)",
+      error:
+        "Ekstensi file tidak cocok dengan tipe konten (hanya JPG, PNG, WebP, PDF, MP4, WebM, MOV)",
     };
   }
 
@@ -125,8 +147,15 @@ export function validateUploadRequest(
     return { ok: false, error: "Ukuran file tidak valid" };
   }
 
-  if (sizeBytes > MAX_UPLOAD_BYTES) {
-    return { ok: false, error: "Ukuran file melebihi batas maksimal 5 MB" };
+  const maxBytes = getMaxBytesForMimeType(validMime);
+  if (sizeBytes > maxBytes) {
+    const maxMb = Math.round(maxBytes / (1024 * 1024));
+    return {
+      ok: false,
+      error: VIDEO_MIME_SET.has(validMime)
+        ? `Ukuran video melebihi batas maksimal ${maxMb} MB`
+        : `Ukuran file melebihi batas maksimal ${maxMb} MB`,
+    };
   }
 
   return {
@@ -254,7 +283,7 @@ export async function createPresignedUploadUrl(params: {
     key,
     uploadUrl,
     expiresIn: PRESIGN_PUT_TTL_SECONDS,
-    maxBytes: MAX_UPLOAD_BYTES,
+    maxBytes: getMaxBytesForMimeType(validated.contentType),
   };
 }
 

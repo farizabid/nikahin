@@ -1,19 +1,44 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Building2,
+  Camera,
   Check,
+  ExternalLink,
+  FileText,
+  Film,
   GitCompareArrows,
+  Image as ImageIcon,
+  Loader2,
   MapPin,
+  Play,
   Plus,
   Star,
+  Trash2,
+  Upload,
   X,
 } from "lucide-react";
-import { VENDOR_STATUSES, type VendorStatus } from "@repo/validation";
+import {
+  VENDOR_STATUSES,
+  type VendorStatus,
+  type VendorSummary,
+  type VendorSurveyMedia,
+} from "@repo/validation";
 import { useGuestWorkspace } from "@/lib/guest-store";
-import { cn, formatIDR, parseMoneyInput } from "@/lib/utils";
+import {
+  MAX_SURVEY_MEDIA_PER_VENDOR,
+  SURVEY_MEDIA_ACCEPT,
+  deleteLocalMediaFile,
+  formatMediaSize,
+  getLocalMediaUrl,
+  saveLocalMediaFile,
+  tryPresignedR2DownloadUrl,
+  tryPresignedR2Upload,
+  validateSurveyMediaFile,
+} from "@/lib/media-store";
+import { cn, createLocalId, formatIDR, parseMoneyInput } from "@/lib/utils";
 
 const STATUS_LABELS: Record<VendorStatus, string> = {
   to_survey: "To Survey",
@@ -26,8 +51,48 @@ const STATUS_LABELS: Record<VendorStatus, string> = {
 
 const MAX_COMPARE_VENDORS = 3;
 
+function countSurveyMedia(media?: VendorSurveyMedia[]): {
+  photos: number;
+  videos: number;
+  pdfs: number;
+  total: number;
+} {
+  if (!media || media.length === 0) {
+    return { photos: 0, videos: 0, pdfs: 0, total: 0 };
+  }
+  let photos = 0;
+  let videos = 0;
+  let pdfs = 0;
+  for (const item of media) {
+    if (item.kind === "image") photos += 1;
+    else if (item.kind === "video") videos += 1;
+    else if (item.kind === "pdf") pdfs += 1;
+  }
+  return { photos, videos, pdfs, total: media.length };
+}
+
+function formatSurveyMediaSummary(
+  media?: VendorSurveyMedia[],
+  separator = ", ",
+): string {
+  const { photos, videos, pdfs } = countSurveyMedia(media);
+  const parts: string[] = [];
+  if (photos > 0) parts.push(`${photos} Foto`);
+  if (videos > 0) parts.push(`${videos} Video`);
+  if (pdfs > 0) parts.push(`${pdfs} PDF`);
+  return parts.length > 0 ? parts.join(separator) : "Belum ada media";
+}
+
 export default function VendorPage() {
-  const { snapshot, addVendor, updateVendorStatus } = useGuestWorkspace();
+  const {
+    snapshot,
+    mode,
+    weddingId,
+    addVendor,
+    updateVendorStatus,
+    updateVendorMedia,
+  } = useGuestWorkspace();
+
   const [statusFilter, setStatusFilter] = useState<VendorStatus | "all">("all");
   const [showAddForm, setShowAddForm] = useState(false);
 
@@ -35,13 +100,110 @@ export default function VendorPage() {
   const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const [showCompareModal, setShowCompareModal] = useState(false);
 
+  // Add vendor form state
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Venue & Gedung");
   const [city, setCity] = useState("Jakarta");
   const [priceRaw, setPriceRaw] = useState("45.000.000");
+  const [rating, setRating] = useState<number>(4.8);
   const [status, setStatus] = useState<VendorStatus>("to_survey");
   const [notes, setNotes] = useState("");
+  const [draftMedia, setDraftMedia] = useState<VendorSurveyMedia[]>([]);
+  const [isUploadingDraft, setIsUploadingDraft] = useState(false);
+
+  // Survey gallery modal state
+  const [galleryVendorId, setGalleryVendorId] = useState<string | null>(null);
+  const [activeMediaId, setActiveMediaId] = useState<string | null>(null);
+  const [isUploadingGallery, setIsUploadingGallery] = useState(false);
+  const [galleryFeedback, setGalleryFeedback] = useState<string | null>(null);
+
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Resolved ObjectURL / remote URL cache keyed by media.id
+  const [mediaUrls, setMediaUrls] = useState<Record<string, string>>({});
+  const mediaUrlsRef = useRef<Record<string, string>>({});
+  mediaUrlsRef.current = mediaUrls;
+  const inflightMediaRef = useRef<Set<string>>(new Set());
+
+  const draftFileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const allMediaItems = useMemo(() => {
+    const items: VendorSurveyMedia[] = [...draftMedia];
+    for (const vendor of snapshot.vendors) {
+      if (vendor.surveyMedia && vendor.surveyMedia.length > 0) {
+        items.push(...vendor.surveyMedia);
+      }
+    }
+    return items;
+  }, [draftMedia, snapshot.vendors]);
+
+  // Hydrate ObjectURLs from IndexedDB (or presigned R2 URLs when authenticated)
+  useEffect(() => {
+    let cancelled = false;
+
+    const unresolved = allMediaItems.filter(
+      (item) =>
+        !mediaUrlsRef.current[item.id] &&
+        !inflightMediaRef.current.has(item.id),
+    );
+    if (unresolved.length === 0) return;
+
+    for (const item of unresolved) {
+      inflightMediaRef.current.add(item.id);
+      void (async () => {
+        try {
+          let resolvedUrl: string | null = item.url ?? null;
+
+          if (!resolvedUrl && item.localMediaId) {
+            resolvedUrl = await getLocalMediaUrl(item.localMediaId);
+          }
+
+          if (
+            !resolvedUrl &&
+            item.storageKey &&
+            mode === "authenticated" &&
+            weddingId
+          ) {
+            resolvedUrl = await tryPresignedR2DownloadUrl(
+              weddingId,
+              item.storageKey,
+            );
+          }
+
+          if (cancelled) {
+            if (resolvedUrl && resolvedUrl.startsWith("blob:")) {
+              URL.revokeObjectURL(resolvedUrl);
+            }
+            return;
+          }
+
+          if (resolvedUrl) {
+            setMediaUrls((prev) =>
+              prev[item.id] ? prev : { ...prev, [item.id]: resolvedUrl },
+            );
+          }
+        } finally {
+          inflightMediaRef.current.delete(item.id);
+        }
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [allMediaItems, mode, weddingId]);
+
+  // Revoke blob ObjectURLs on page unmount to prevent memory leaks
+  useEffect(() => {
+    return () => {
+      for (const url of Object.values(mediaUrlsRef.current)) {
+        if (url.startsWith("blob:")) {
+          URL.revokeObjectURL(url);
+        }
+      }
+    };
+  }, []);
 
   const filteredVendors =
     statusFilter === "all"
@@ -52,18 +214,237 @@ export default function VendorPage() {
     () =>
       selectedCompareIds
         .map((id) => snapshot.vendors.find((v) => v.id === id))
-        .filter((v): v is (typeof snapshot.vendors)[number] => Boolean(v)),
+        .filter((v): v is VendorSummary => Boolean(v)),
     [selectedCompareIds, snapshot.vendors],
   );
 
+  const galleryVendor = useMemo(
+    () =>
+      galleryVendorId
+        ? (snapshot.vendors.find((v) => v.id === galleryVendorId) ?? null)
+        : null,
+    [galleryVendorId, snapshot.vendors],
+  );
+
+  const galleryMediaList = galleryVendor?.surveyMedia ?? [];
+
+  const activeGalleryMedia = useMemo(() => {
+    if (galleryMediaList.length === 0) return null;
+    return (
+      galleryMediaList.find((m) => m.id === activeMediaId) ??
+      galleryMediaList[0] ??
+      null
+    );
+  }, [activeMediaId, galleryMediaList]);
+
   useEffect(() => {
-    if (!showCompareModal) return;
+    if (!showCompareModal && !galleryVendorId) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setShowCompareModal(false);
+      if (e.key === "Escape") {
+        setShowCompareModal(false);
+        setGalleryVendorId(null);
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showCompareModal]);
+  }, [showCompareModal, galleryVendorId]);
+
+  const processSelectedFiles = useCallback(
+    async (
+      files: FileList | File[],
+      existingCount: number,
+    ): Promise<{ added: VendorSurveyMedia[]; errors: string[] }> => {
+      const fileArray = Array.from(files);
+      const remainingSlots = MAX_SURVEY_MEDIA_PER_VENDOR - existingCount;
+      const errors: string[] = [];
+      const added: VendorSurveyMedia[] = [];
+
+      if (remainingSlots <= 0) {
+        errors.push(
+          `Maksimal ${MAX_SURVEY_MEDIA_PER_VENDOR} file dokumentasi per vendor.`,
+        );
+        return { added, errors };
+      }
+
+      if (fileArray.length > remainingSlots) {
+        errors.push(
+          `Hanya ${remainingSlots} file pertama yang diproses (maksimal ${MAX_SURVEY_MEDIA_PER_VENDOR} file per vendor).`,
+        );
+      }
+
+      const toProcess = fileArray.slice(0, remainingSlots);
+
+      for (const file of toProcess) {
+        const validation = validateSurveyMediaFile(file);
+        if (!validation.ok) {
+          errors.push(`${file.name}: ${validation.error}`);
+          continue;
+        }
+
+        const mediaId = createLocalId("med");
+        const savedLocal = await saveLocalMediaFile(mediaId, file);
+
+        let r2Result: { storageKey: string } | null = null;
+        if (mode === "authenticated" && weddingId) {
+          r2Result = await tryPresignedR2Upload(
+            weddingId,
+            file,
+            validation.mimeType,
+          );
+        }
+
+        if (!savedLocal && !r2Result) {
+          errors.push(
+            `${file.name}: Gagal menyimpan file ke penyimpanan perangkat.`,
+          );
+          continue;
+        }
+
+        // Instant preview ObjectURL so user sees media immediately
+        if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+          const objectUrl = URL.createObjectURL(file);
+          setMediaUrls((prev) => ({ ...prev, [mediaId]: objectUrl }));
+        }
+
+        added.push({
+          id: mediaId,
+          name: file.name.trim().slice(0, 200) || "media-survey",
+          kind: validation.kind,
+          mimeType: validation.mimeType,
+          sizeBytes: file.size,
+          ...(savedLocal ? { localMediaId: mediaId } : {}),
+          ...(r2Result ? { storageKey: r2Result.storageKey } : {}),
+          createdAt: new Date().toISOString(),
+        });
+      }
+
+      return { added, errors };
+    },
+    [mode, weddingId],
+  );
+
+  const handleDraftFilesChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingDraft(true);
+    try {
+      const { added, errors } = await processSelectedFiles(
+        files,
+        draftMedia.length,
+      );
+      if (added.length > 0) {
+        setDraftMedia((prev) =>
+          [...prev, ...added].slice(0, MAX_SURVEY_MEDIA_PER_VENDOR),
+        );
+      }
+      if (errors.length > 0) {
+        setFeedback(errors[0] ?? "Beberapa file tidak dapat diunggah.");
+      }
+    } finally {
+      setIsUploadingDraft(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleRemoveDraftMedia = (media: VendorSurveyMedia) => {
+    setDraftMedia((prev) => prev.filter((item) => item.id !== media.id));
+    if (media.localMediaId) {
+      void deleteLocalMediaFile(media.localMediaId);
+    }
+    const existingUrl = mediaUrlsRef.current[media.id];
+    if (existingUrl && existingUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(existingUrl);
+    }
+    setMediaUrls((prev) => {
+      if (!(media.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[media.id];
+      return next;
+    });
+  };
+
+  const handleCancelAddForm = () => {
+    for (const item of draftMedia) {
+      if (item.localMediaId) {
+        void deleteLocalMediaFile(item.localMediaId);
+      }
+      const existingUrl = mediaUrlsRef.current[item.id];
+      if (existingUrl && existingUrl.startsWith("blob:")) {
+        URL.revokeObjectURL(existingUrl);
+      }
+    }
+    setDraftMedia([]);
+    setShowAddForm(false);
+  };
+
+  const handleGalleryFilesChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !galleryVendor) return;
+
+    setIsUploadingGallery(true);
+    setGalleryFeedback(null);
+    try {
+      const currentList = galleryVendor.surveyMedia ?? [];
+      const { added, errors } = await processSelectedFiles(
+        files,
+        currentList.length,
+      );
+      if (added.length > 0) {
+        const nextList = [...currentList, ...added].slice(
+          0,
+          MAX_SURVEY_MEDIA_PER_VENDOR,
+        );
+        updateVendorMedia(galleryVendor.id, nextList);
+        setActiveMediaId(added[0]?.id ?? null);
+        setGalleryFeedback(
+          `${added.length} dokumentasi survey berhasil ditambahkan.`,
+        );
+      }
+      if (errors.length > 0) {
+        setGalleryFeedback(errors[0] ?? "Beberapa file tidak dapat diunggah.");
+      }
+    } finally {
+      setIsUploadingGallery(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteGalleryMedia = (media: VendorSurveyMedia) => {
+    if (!galleryVendor) return;
+    const currentList = galleryVendor.surveyMedia ?? [];
+    const nextList = currentList.filter((item) => item.id !== media.id);
+    updateVendorMedia(galleryVendor.id, nextList);
+
+    if (media.localMediaId) {
+      void deleteLocalMediaFile(media.localMediaId);
+    }
+    const existingUrl = mediaUrlsRef.current[media.id];
+    if (existingUrl && existingUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(existingUrl);
+    }
+    setMediaUrls((prev) => {
+      if (!(media.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[media.id];
+      return next;
+    });
+
+    if (activeMediaId === media.id) {
+      setActiveMediaId(nextList[0]?.id ?? null);
+    }
+    setGalleryFeedback("Media survey dihapus.");
+  };
+
+  const openVendorGallery = (vendor: VendorSummary) => {
+    setGalleryVendorId(vendor.id);
+    setActiveMediaId(vendor.surveyMedia?.[0]?.id ?? null);
+    setGalleryFeedback(null);
+  };
 
   const toggleCompareVendor = (vendorId: string) => {
     setSelectedCompareIds((prev) => {
@@ -87,9 +468,10 @@ export default function VendorPage() {
       category,
       city,
       quotedPrice: parseMoneyInput(priceRaw),
-      rating: 4.8,
+      rating,
       status,
       notes,
+      ...(draftMedia.length > 0 ? { surveyMedia: draftMedia } : {}),
     });
     if (!res.ok) {
       setFeedback(res.error ?? "Gagal menambah vendor.");
@@ -97,8 +479,14 @@ export default function VendorPage() {
     }
     setName("");
     setNotes("");
+    setRating(4.8);
+    setDraftMedia([]);
     setShowAddForm(false);
-    setFeedback("Vendor baru berhasil masuk daftar survey.");
+    setFeedback(
+      draftMedia.length > 0
+        ? `Vendor baru + ${draftMedia.length} dokumentasi survey berhasil disimpan.`
+        : "Vendor baru berhasil masuk daftar survey.",
+    );
   };
 
   const lowestQuotedPrice = useMemo(() => {
@@ -164,7 +552,8 @@ export default function VendorPage() {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-border-accent bg-white/95 px-4 py-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
             <span className="font-semibold text-brand-primary">
-              Dipilih untuk komparasi ({selectedVendors.length}/{MAX_COMPARE_VENDORS}):
+              Dipilih untuk komparasi ({selectedVendors.length}/
+              {MAX_COMPARE_VENDORS}):
             </span>
             {selectedVendors.map((v) => (
               <span
@@ -192,7 +581,7 @@ export default function VendorPage() {
             <button
               type="button"
               onClick={() => setSelectedCompareIds([])}
-              className="min-h-[40px] rounded-full px-3 text-xs font-semibold text-ink-secondary hover:bg-brand-tint hover:text-brand-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+              className="min-h-[44px] rounded-full px-3 text-xs font-semibold text-ink-secondary hover:bg-brand-tint hover:text-brand-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
             >
               Reset
             </button>
@@ -200,7 +589,7 @@ export default function VendorPage() {
               type="button"
               disabled={selectedVendors.length < 2}
               onClick={() => setShowCompareModal(true)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-brand-primary px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-primary px-4 text-xs font-semibold text-white transition-colors hover:bg-brand-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50"
             >
               <GitCompareArrows className="h-3.5 w-3.5 text-brand-accent-light" />
               <span>Bandingkan ({selectedVendors.length})</span>
@@ -210,12 +599,12 @@ export default function VendorPage() {
       )}
 
       {feedback && (
-        <div className="flex items-center justify-between rounded-2xl border border-brand-border-accent bg-brand-accent-tint/90 px-4 py-3 text-sm font-medium text-brand-primary">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-brand-border-accent bg-brand-accent-tint/90 px-4 py-3 text-sm font-medium text-brand-primary">
           <span>{feedback}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="min-h-[40px] px-2 text-xs font-semibold text-brand-accent-dark underline"
+            className="min-h-[44px] shrink-0 px-2 text-xs font-semibold text-brand-accent-dark underline"
           >
             Tutup
           </button>
@@ -228,7 +617,7 @@ export default function VendorPage() {
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           onSubmit={handleAddVendor}
-          className="spatial-surface rounded-[28px] border border-brand-accent/35 p-6"
+          className="spatial-surface rounded-[28px] border border-brand-accent/35 p-5 sm:p-6"
         >
           <h2 className="font-serif text-2xl font-semibold text-brand-primary">
             Tambah Kandidat Vendor
@@ -333,7 +722,43 @@ export default function VendorPage() {
               </select>
             </div>
 
+            {/* Rating 1-5 Picker */}
             <div>
+              <span className="mb-1.5 block text-xs font-semibold text-brand-primary">
+                Rating Survey ({rating.toFixed(1)} / 5.0)
+              </span>
+              <div
+                role="radiogroup"
+                aria-label="Rating vendor 1 sampai 5"
+                className="flex min-h-[46px] items-center justify-between gap-1 rounded-2xl border border-brand-primary/15 bg-white px-2.5"
+              >
+                {[1, 2, 3, 4, 5].map((starValue) => {
+                  const active = Math.round(rating) >= starValue;
+                  return (
+                    <button
+                      key={starValue}
+                      type="button"
+                      role="radio"
+                      aria-checked={Math.round(rating) === starValue}
+                      aria-label={`Beri rating ${starValue} dari 5`}
+                      onClick={() => setRating(starValue)}
+                      className="flex h-11 w-11 items-center justify-center rounded-xl transition-colors hover:bg-brand-accent-tint/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <Star
+                        className={cn(
+                          "h-5 w-5 transition-colors",
+                          active
+                            ? "fill-brand-accent text-brand-accent"
+                            : "text-brand-primary/25",
+                        )}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="sm:col-span-2 lg:col-span-3">
               <label
                 htmlFor="ven-notes"
                 className="mb-1.5 block text-xs font-semibold text-brand-primary"
@@ -345,23 +770,132 @@ export default function VendorPage() {
                 type="text"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder="Kelebihan / hal penting..."
+                placeholder="Kelebihan / hal penting (parkir, pencahayaan, paket bonus)..."
                 className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
               />
             </div>
           </div>
 
+          {/* Survey Media Upload Area (Photos, Videos, PDF) */}
+          <div className="mt-5 rounded-2xl border border-dashed border-brand-accent/55 bg-brand-tint/35 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-brand-primary">
+                  Foto &amp; Video Survey (Maks {MAX_SURVEY_MEDIA_PER_VENDOR}{" "}
+                  file)
+                </p>
+                <p className="mt-0.5 text-[11px] text-ink-secondary">
+                  Foto JPG/PNG/WebP &amp; PDF maks 5 MB · Video MP4/WebM/MOV
+                  maks 25 MB. Tersimpan aman di perangkat.
+                </p>
+              </div>
+
+              <input
+                ref={draftFileInputRef}
+                id="ven-survey-media"
+                type="file"
+                multiple
+                accept={SURVEY_MEDIA_ACCEPT}
+                onChange={handleDraftFilesChange}
+                className="sr-only"
+              />
+              <button
+                type="button"
+                disabled={
+                  isUploadingDraft ||
+                  draftMedia.length >= MAX_SURVEY_MEDIA_PER_VENDOR
+                }
+                onClick={() => draftFileInputRef.current?.click()}
+                className="inline-flex min-h-[48px] items-center gap-2 rounded-full border border-brand-accent bg-white px-4 text-xs font-semibold text-brand-primary shadow-sm transition-colors hover:bg-brand-accent-tint/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-55"
+              >
+                {isUploadingDraft ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-brand-accent-dark" />
+                ) : (
+                  <Upload className="h-4 w-4 text-brand-accent-dark" />
+                )}
+                <span>
+                  {isUploadingDraft
+                    ? "Memproses..."
+                    : `Unggah Foto / Video (${draftMedia.length}/${MAX_SURVEY_MEDIA_PER_VENDOR})`}
+                </span>
+              </button>
+            </div>
+
+            {draftMedia.length > 0 && (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+                {draftMedia.map((media) => {
+                  const previewUrl = mediaUrls[media.id] ?? media.url;
+                  return (
+                    <div
+                      key={media.id}
+                      className="group relative overflow-hidden rounded-2xl border border-brand-primary/12 bg-white shadow-sm"
+                    >
+                      <div className="relative aspect-[4/3] w-full bg-brand-tint/60">
+                        {media.kind === "image" && previewUrl ? (
+                          <img
+                            src={previewUrl}
+                            alt={media.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : media.kind === "video" && previewUrl ? (
+                          <>
+                            <video
+                              src={previewUrl}
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="h-full w-full object-cover"
+                            />
+                            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-[#101B30]/85 px-2 py-0.5 text-[10px] font-semibold text-white">
+                              <Play className="h-2.5 w-2.5 fill-current" />
+                              Video
+                            </span>
+                          </>
+                        ) : (
+                          <div className="flex h-full flex-col items-center justify-center gap-1 p-2 text-center">
+                            <FileText className="h-6 w-6 text-brand-accent-dark" />
+                            <span className="rounded-full bg-brand-accent-tint px-2 py-0.5 text-[10px] font-semibold text-brand-primary">
+                              PDF
+                            </span>
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveDraftMedia(media)}
+                          aria-label={`Hapus ${media.name}`}
+                          className="absolute right-1.5 top-1.5 flex h-11 w-11 items-center justify-center rounded-full bg-[#101B30]/80 text-white transition-colors hover:bg-semantic-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="px-2.5 py-2">
+                        <p className="truncate text-[11px] font-semibold text-brand-primary">
+                          {media.name}
+                        </p>
+                        <p className="text-[10px] text-ink-muted">
+                          {formatMediaSize(media.sizeBytes)}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowAddForm(false)}
+              onClick={handleCancelAddForm}
               className="min-h-[44px] rounded-full px-5 text-sm font-medium text-ink-secondary hover:bg-brand-tint"
             >
               Batal
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-full bg-brand-primary px-6 text-sm font-semibold text-white hover:bg-brand-primary-soft"
+              disabled={isUploadingDraft}
+              className="min-h-[44px] rounded-full bg-brand-primary px-6 text-sm font-semibold text-white hover:bg-brand-primary-soft disabled:opacity-60"
             >
               Simpan Vendor
             </button>
@@ -420,6 +954,20 @@ export default function VendorPage() {
             const isMaxedOut =
               !isSelected && selectedCompareIds.length >= MAX_COMPARE_VENDORS;
 
+            const mediaList = vendor.surveyMedia ?? [];
+            const mediaCounts = countSurveyMedia(mediaList);
+            const firstPhotoItem = mediaList.find((m) => m.kind === "image");
+            const firstVideoItem = mediaList.find((m) => m.kind === "video");
+            const resolvedCoverPhoto =
+              vendor.photoUrl ||
+              (firstPhotoItem
+                ? (mediaUrls[firstPhotoItem.id] ?? firstPhotoItem.url)
+                : undefined);
+            const resolvedCoverVideo =
+              !resolvedCoverPhoto && firstVideoItem
+                ? (mediaUrls[firstVideoItem.id] ?? firstVideoItem.url)
+                : undefined;
+
             return (
               <article
                 key={vendor.id}
@@ -429,20 +977,63 @@ export default function VendorPage() {
                     "ring-2 ring-brand-accent ring-offset-2 ring-offset-canvas",
                 )}
               >
-                {vendor.photoUrl ? (
-                  <div className="relative aspect-[16/10] w-full overflow-hidden">
+                {resolvedCoverPhoto ? (
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-brand-primary/10">
                     <img
-                      src={vendor.photoUrl}
+                      src={resolvedCoverPhoto}
                       alt={vendor.name}
                       className="h-full w-full object-cover"
                     />
-                    <div className="absolute inset-x-3.5 top-3.5 flex items-center justify-between">
-                      <span className="glass-pill rounded-full px-3 py-1 text-[11px] font-semibold text-white">
+                    <div className="absolute inset-x-3.5 top-3.5 flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-[#101B30]/80 px-3 py-1 text-[11px] font-semibold text-white">
                         {vendor.category}
                       </span>
-                      <span className="glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-[#F7E5B8]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#101B30]/80 px-2.5 py-1 text-[11px] font-semibold text-[#F7E5B8]">
                         <Star className="h-3 w-3 fill-[#EAD093] text-[#EAD093]" />
                         {vendor.rating.toFixed(1)}
+                      </span>
+                    </div>
+                    {mediaCounts.total > 0 && (
+                      <div className="absolute bottom-3 left-3.5">
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#101B30]/85 px-3 py-1 text-[11px] font-semibold text-white">
+                          <Camera className="h-3 w-3 text-[#EAD093]" />
+                          {formatSurveyMediaSummary(mediaList, " · ")}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                ) : resolvedCoverVideo ? (
+                  <div className="relative aspect-[16/10] w-full overflow-hidden bg-black">
+                    <video
+                      src={resolvedCoverVideo}
+                      muted
+                      playsInline
+                      preload="metadata"
+                      className="h-full w-full object-cover opacity-90"
+                    />
+                    <div className="absolute inset-x-3.5 top-3.5 flex items-center justify-between gap-2">
+                      <span className="rounded-full bg-[#101B30]/85 px-3 py-1 text-[11px] font-semibold text-white">
+                        {vendor.category}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#101B30]/85 px-2.5 py-1 text-[11px] font-semibold text-[#F7E5B8]">
+                        <Star className="h-3 w-3 fill-[#EAD093] text-[#EAD093]" />
+                        {vendor.rating.toFixed(1)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openVendorGallery(vendor)}
+                      aria-label={`Putar video survey ${vendor.name}`}
+                      className="absolute inset-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <span className="flex h-12 w-12 items-center justify-center rounded-full bg-[#101B30]/85 text-[#F7E5B8] shadow-lg transition-transform hover:scale-105">
+                        <Play className="ml-0.5 h-5 w-5 fill-current" />
+                      </span>
+                    </button>
+                    <div className="pointer-events-none absolute bottom-3 left-3.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#101B30]/85 px-3 py-1 text-[11px] font-semibold text-white">
+                        <Film className="h-3 w-3 text-[#EAD093]" />
+                        {formatSurveyMediaSummary(mediaList, " · ")}
                       </span>
                     </div>
                   </div>
@@ -452,9 +1043,16 @@ export default function VendorPage() {
                       <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-white/12 text-brand-accent-light">
                         <Building2 className="h-5 w-5" />
                       </span>
-                      <span className="text-xs font-semibold uppercase tracking-[0.14em] text-brand-accent-light">
-                        {vendor.category}
-                      </span>
+                      <div>
+                        <span className="block text-xs font-semibold uppercase tracking-[0.14em] text-brand-accent-light">
+                          {vendor.category}
+                        </span>
+                        {mediaCounts.total > 0 && (
+                          <span className="mt-0.5 block text-[11px] font-medium text-white/85">
+                            {formatSurveyMediaSummary(mediaList, " · ")}
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <span className="inline-flex items-center gap-1 rounded-full bg-white/12 px-2.5 py-1 text-xs font-semibold text-brand-accent-light">
                       <Star className="h-3 w-3 fill-current" />
@@ -486,7 +1084,7 @@ export default function VendorPage() {
                     )}
                   </div>
 
-                  <div className="mt-5 space-y-3 border-t border-brand-primary/[0.08] pt-3.5">
+                  <div className="mt-5 space-y-2.5 border-t border-brand-primary/[0.08] pt-3.5">
                     <div>
                       <label
                         htmlFor={`status-${vendor.id}`}
@@ -512,6 +1110,30 @@ export default function VendorPage() {
                         ))}
                       </select>
                     </div>
+
+                    {/* Survey Media Gallery & Upload Trigger */}
+                    <button
+                      type="button"
+                      onClick={() => openVendorGallery(vendor)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-brand-border-accent bg-brand-accent-tint/55 px-3 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <Camera className="h-4 w-4 text-brand-accent-dark" />
+                        <span>
+                          Foto &amp; Video Survey ({mediaCounts.total})
+                        </span>
+                      </span>
+                      {mediaCounts.videos > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-brand-primary px-2 py-0.5 text-[10px] font-semibold text-white">
+                          <Play className="h-2.5 w-2.5 fill-current" />
+                          Putar
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-brand-accent-dark">
+                          Kelola
+                        </span>
+                      )}
+                    </button>
 
                     {/* ST-08 Checkbox Toggle for Comparison */}
                     <label
@@ -561,6 +1183,297 @@ export default function VendorPage() {
         </div>
       )}
 
+      {/* Survey Media Gallery & Upload Modal */}
+      <AnimatePresence>
+        {galleryVendor && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setGalleryVendorId(null)}
+            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#101B30]/60 p-3 backdrop-blur-sm sm:p-6"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="vendor-gallery-title"
+              initial={{ opacity: 0, y: 18, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[90dvh] w-full max-w-4xl overflow-y-auto rounded-[28px] border border-brand-border-accent bg-white shadow-2xl"
+            >
+              {/* Modal Header */}
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-brand-primary/10 bg-white/95 px-5 py-4 sm:px-7">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-accent-dark">
+                    Dokumentasi Survey · {galleryMediaList.length}/
+                    {MAX_SURVEY_MEDIA_PER_VENDOR} File
+                  </p>
+                  <h2
+                    id="vendor-gallery-title"
+                    className="truncate font-serif text-2xl font-semibold text-brand-primary sm:text-3xl"
+                  >
+                    {galleryVendor.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setGalleryVendorId(null)}
+                  aria-label="Tutup galeri survey"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <div className="space-y-5 p-5 sm:p-7">
+                {galleryFeedback && (
+                  <div className="flex items-center justify-between gap-2 rounded-2xl border border-brand-border-accent bg-brand-accent-tint/85 px-4 py-2.5 text-xs font-semibold text-brand-primary">
+                    <span>{galleryFeedback}</span>
+                    <button
+                      type="button"
+                      onClick={() => setGalleryFeedback(null)}
+                      className="min-h-[44px] px-2 text-brand-accent-dark underline"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                )}
+
+                {/* Active Media Viewer (Photo Lightbox / Inline Video Player / PDF) */}
+                {activeGalleryMedia ? (
+                  <div className="space-y-3">
+                    <div className="overflow-hidden rounded-2xl border border-brand-primary/10 bg-[#0D1526]">
+                      {activeGalleryMedia.kind === "video" ? (
+                        mediaUrls[activeGalleryMedia.id] ||
+                        activeGalleryMedia.url ? (
+                          <video
+                            key={activeGalleryMedia.id}
+                            src={
+                              mediaUrls[activeGalleryMedia.id] ??
+                              activeGalleryMedia.url
+                            }
+                            controls
+                            playsInline
+                            className="max-h-[50dvh] w-full rounded-2xl bg-black"
+                          />
+                        ) : (
+                          <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 p-6 text-center text-white/80">
+                            <Film className="h-8 w-8 text-brand-accent-light" />
+                            <p className="text-sm font-medium">
+                              Video tidak ditemukan di penyimpanan browser ini.
+                            </p>
+                          </div>
+                        )
+                      ) : activeGalleryMedia.kind === "image" ? (
+                        mediaUrls[activeGalleryMedia.id] ||
+                        activeGalleryMedia.url ? (
+                          <img
+                            src={
+                              mediaUrls[activeGalleryMedia.id] ??
+                              activeGalleryMedia.url
+                            }
+                            alt={activeGalleryMedia.name}
+                            className="mx-auto max-h-[54dvh] w-full object-contain bg-[#0D1526]"
+                          />
+                        ) : (
+                          <div className="flex min-h-[220px] flex-col items-center justify-center gap-2 p-6 text-center text-white/80">
+                            <ImageIcon className="h-8 w-8 text-brand-accent-light" />
+                            <p className="text-sm font-medium">
+                              Foto belum tersedia di perangkat ini.
+                            </p>
+                          </div>
+                        )
+                      ) : (
+                        <div className="flex min-h-[200px] flex-col items-center justify-center gap-3 bg-brand-tint/40 p-6 text-center">
+                          <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-primary text-brand-accent-light">
+                            <FileText className="h-7 w-7" />
+                          </span>
+                          <div>
+                            <p className="text-sm font-semibold text-brand-primary">
+                              {activeGalleryMedia.name}
+                            </p>
+                            <p className="mt-0.5 text-xs text-ink-secondary">
+                              Dokumen PDF ·{" "}
+                              {formatMediaSize(activeGalleryMedia.sizeBytes)}
+                            </p>
+                          </div>
+                          {(mediaUrls[activeGalleryMedia.id] ||
+                            activeGalleryMedia.url) && (
+                            <a
+                              href={
+                                mediaUrls[activeGalleryMedia.id] ??
+                                activeGalleryMedia.url
+                              }
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white hover:bg-brand-primary-soft"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>Buka Brosur PDF</span>
+                            </a>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Active item caption + delete action */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-primary/10 bg-brand-tint/35 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-brand-primary">
+                          {activeGalleryMedia.name}
+                        </p>
+                        <p className="text-xs text-ink-secondary">
+                          {activeGalleryMedia.kind === "video"
+                            ? "Video Survey"
+                            : activeGalleryMedia.kind === "pdf"
+                              ? "Brosur PDF"
+                              : "Foto Survey"}{" "}
+                          · {formatMediaSize(activeGalleryMedia.sizeBytes)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDeleteGalleryMedia(activeGalleryMedia)
+                        }
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-semantic-danger/30 bg-white px-4 text-xs font-semibold text-semantic-danger transition-colors hover:bg-semantic-danger hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span>Hapus Media</span>
+                      </button>
+                    </div>
+
+                    {/* Thumbnail Strip */}
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
+                      {galleryMediaList.map((item) => {
+                        const isCurrent = item.id === activeGalleryMedia.id;
+                        const itemUrl = mediaUrls[item.id] ?? item.url;
+                        return (
+                          <div
+                            key={item.id}
+                            className={cn(
+                              "relative overflow-hidden rounded-2xl border transition-all",
+                              isCurrent
+                                ? "border-brand-accent ring-2 ring-brand-accent"
+                                : "border-brand-primary/12 hover:border-brand-accent/60",
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setActiveMediaId(item.id)}
+                              className="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                            >
+                              <div className="relative aspect-[4/3] w-full bg-brand-tint/60">
+                                {item.kind === "image" && itemUrl ? (
+                                  <img
+                                    src={itemUrl}
+                                    alt={item.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : item.kind === "video" && itemUrl ? (
+                                  <>
+                                    <video
+                                      src={itemUrl}
+                                      muted
+                                      playsInline
+                                      preload="metadata"
+                                      className="h-full w-full object-cover"
+                                    />
+                                    <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-full bg-[#101B30]/85 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                      <Play className="h-2.5 w-2.5 fill-current" />
+                                      Video
+                                    </span>
+                                  </>
+                                ) : (
+                                  <div className="flex h-full flex-col items-center justify-center gap-1 p-2">
+                                    <FileText className="h-5 w-5 text-brand-accent-dark" />
+                                    <span className="text-[10px] font-semibold text-brand-primary">
+                                      PDF
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                              <p className="truncate bg-white px-2 py-1.5 text-[11px] font-medium text-brand-primary">
+                                {item.name}
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteGalleryMedia(item)}
+                              aria-label={`Hapus ${item.name}`}
+                              className="absolute right-1 top-1 flex h-11 w-11 items-center justify-center rounded-full bg-[#101B30]/75 text-white hover:bg-semantic-danger focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-brand-accent/55 bg-brand-tint/30 px-6 py-10 text-center">
+                    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-brand-accent-tint text-brand-accent-dark">
+                      <Camera className="h-6 w-6" />
+                    </span>
+                    <p className="mt-3 font-serif text-xl font-semibold text-brand-primary">
+                      Belum ada foto atau video survey
+                    </p>
+                    <p className="mt-1 text-xs text-ink-secondary">
+                      Unggah foto ruang akad, video walkthrough venue, atau PDF
+                      brosur paket agar mudah dibandingkan bersama pasangan.
+                    </p>
+                  </div>
+                )}
+
+                {/* Upload More Button Inside Modal */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-primary/10 pt-4">
+                  <p className="text-xs text-ink-secondary">
+                    Foto/PDF maks 5 MB · Video MP4/WebM/MOV maks 25 MB (hingga{" "}
+                    {MAX_SURVEY_MEDIA_PER_VENDOR} file).
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={galleryFileInputRef}
+                      type="file"
+                      multiple
+                      accept={SURVEY_MEDIA_ACCEPT}
+                      onChange={handleGalleryFilesChange}
+                      className="sr-only"
+                    />
+                    <button
+                      type="button"
+                      disabled={
+                        isUploadingGallery ||
+                        galleryMediaList.length >= MAX_SURVEY_MEDIA_PER_VENDOR
+                      }
+                      onClick={() => galleryFileInputRef.current?.click()}
+                      className="inline-flex min-h-[48px] items-center gap-2 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-brand-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {isUploadingGallery ? (
+                        <Loader2 className="h-4 w-4 animate-spin text-brand-accent-light" />
+                      ) : (
+                        <Upload className="h-4 w-4 text-brand-accent-light" />
+                      )}
+                      <span>
+                        {isUploadingGallery
+                          ? "Mengunggah..."
+                          : galleryMediaList.length >=
+                              MAX_SURVEY_MEDIA_PER_VENDOR
+                            ? `Batas ${MAX_SURVEY_MEDIA_PER_VENDOR} File Tercapai`
+                            : "Tambah Foto / Video Survey"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* ST-08 Side-by-Side Comparison Modal (Desktop Table + Mobile Cards) */}
       <AnimatePresence>
         {showCompareModal && selectedVendors.length >= 2 && (
@@ -580,7 +1493,7 @@ export default function VendorPage() {
               exit={{ opacity: 0, y: 12, scale: 0.98 }}
               transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
               onClick={(e) => e.stopPropagation()}
-              className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-[28px] border border-brand-border-accent bg-white shadow-2xl"
+              className="max-h-[90dvh] w-full max-w-5xl overflow-y-auto rounded-[28px] border border-brand-border-accent bg-white shadow-2xl"
             >
               {/* Modal Header */}
               <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-brand-primary/10 bg-white/95 px-5 py-4 backdrop-blur-md sm:px-7">
@@ -615,7 +1528,7 @@ export default function VendorPage() {
                           Kriteria
                         </th>
                         {selectedVendors.map((v) => (
-                          <th key={v.id} className="pb-4 px-3 align-top">
+                          <th key={v.id} className="px-3 pb-4 align-top">
                             <div className="rounded-2xl border border-brand-primary/10 bg-brand-tint/45 p-3.5">
                               <span className="inline-block rounded-full bg-brand-accent-tint px-2.5 py-0.5 text-[10px] font-semibold text-brand-accent-dark">
                                 {v.category}
@@ -702,6 +1615,23 @@ export default function VendorPage() {
 
                       <tr>
                         <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                          Dokumentasi Survey
+                        </th>
+                        {selectedVendors.map((v) => (
+                          <td
+                            key={v.id}
+                            className="px-3 py-4 align-top text-xs font-semibold text-brand-primary"
+                          >
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tint/70 px-3 py-1">
+                              <Camera className="h-3.5 w-3.5 text-brand-accent-dark" />
+                              {formatSurveyMediaSummary(v.surveyMedia, ", ")}
+                            </span>
+                          </td>
+                        ))}
+                      </tr>
+
+                      <tr>
+                        <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
                           Catatan
                         </th>
                         {selectedVendors.map((v) => (
@@ -762,6 +1692,12 @@ export default function VendorPage() {
                           <dt className="text-ink-muted">Kota</dt>
                           <dd className="font-medium text-ink-primary">
                             {v.city || "Lokasi menyusul"}
+                          </dd>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <dt className="text-ink-muted">Dokumentasi Survey</dt>
+                          <dd className="font-semibold text-brand-primary">
+                            {formatSurveyMediaSummary(v.surveyMedia, ", ")}
                           </dd>
                         </div>
                         <div>

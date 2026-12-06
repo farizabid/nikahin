@@ -9,6 +9,7 @@ import {
   validateAiToolCallDraft,
   validateUploadRequest,
 } from "../index";
+import { MAX_VIDEO_UPLOAD_BYTES } from "../storage";
 
 describe("Storage Upload Validation & Tenant Scoping", () => {
   it("menerima file JPG, PNG, dan PDF hingga tepat 5 MB", () => {
@@ -90,6 +91,100 @@ describe("Storage Upload Validation & Tenant Scoping", () => {
         fileName: "spoofed.html",
         contentType: "application/pdf",
         sizeBytes: 1024,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateUploadRequest({
+        fileName: "spoofed-video.svg",
+        contentType: "video/mp4",
+        sizeBytes: 4096,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateUploadRequest({
+        fileName: "spoofed-video.html",
+        contentType: "video/webm",
+        sizeBytes: 4096,
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("menerima foto WebP hingga 5 MB dan video survey MP4/WebM/MOV hingga tepat 25 MB", () => {
+    expect(MAX_VIDEO_UPLOAD_BYTES).toBe(25 * 1024 * 1024);
+
+    expect(
+      validateUploadRequest({
+        fileName: "dekorasi-pelaminan.webp",
+        contentType: "image/webp",
+        sizeBytes: MAX_UPLOAD_BYTES,
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateUploadRequest({
+        fileName: "survey-ballroom.mp4",
+        contentType: "video/mp4",
+        sizeBytes: MAX_VIDEO_UPLOAD_BYTES,
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateUploadRequest({
+        fileName: "walkthrough-taman.webm",
+        contentType: "video/webm",
+        sizeBytes: 12 * 1024 * 1024,
+      }).ok,
+    ).toBe(true);
+
+    expect(
+      validateUploadRequest({
+        fileName: "rekaman-iphone.mov",
+        contentType: "video/quicktime",
+        sizeBytes: 18 * 1024 * 1024,
+      }).ok,
+    ).toBe(true);
+  });
+
+  it("menolak video survey > 25 MB, WebP > 5 MB, dan mismatch ekstensi-MIME video", () => {
+    expect(
+      validateUploadRequest({
+        fileName: "video-terlalu-besar.mp4",
+        contentType: "video/mp4",
+        sizeBytes: MAX_VIDEO_UPLOAD_BYTES + 1,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateUploadRequest({
+        fileName: "video-besar.webm",
+        contentType: "video/webm",
+        sizeBytes: MAX_VIDEO_UPLOAD_BYTES + 1024,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateUploadRequest({
+        fileName: "foto-webp-kebesaran.webp",
+        contentType: "image/webp",
+        sizeBytes: MAX_UPLOAD_BYTES + 1,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateUploadRequest({
+        fileName: "video-salah-mime.mp4",
+        contentType: "image/jpeg",
+        sizeBytes: 2 * 1024 * 1024,
+      }).ok,
+    ).toBe(false);
+
+    expect(
+      validateUploadRequest({
+        fileName: "foto-salah-mime.jpg",
+        contentType: "video/mp4",
+        sizeBytes: 2 * 1024 * 1024,
       }).ok,
     ).toBe(false);
   });

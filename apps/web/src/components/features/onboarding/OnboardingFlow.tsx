@@ -68,11 +68,11 @@ export function OnboardingFlow() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-canvas">
+    <div className="relative min-h-[100dvh] overflow-x-clip bg-canvas">
       {/* Animated Makoto Shinkai Semi-Silhouette Groom (Jas) & Bride (Kebaya Putih) Walking Down the Altar */}
       <AltarWalkAnimation />
 
-      <div className="relative z-10 mx-auto flex min-h-screen max-w-[1380px] flex-col px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-[1380px] flex-col px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
         {/* Top Navigation */}
         <header className="flex items-center justify-between">
           <Link
@@ -113,10 +113,7 @@ export function OnboardingFlow() {
             aria-label="Pratinjau Kartu Pernikahan"
             className="order-1 lg:order-2 lg:col-span-4 lg:col-start-9"
           >
-            <div
-              className="relative overflow-hidden rounded-[28px] border border-[#EAD093]/40 p-6 text-white shadow-[0_28px_70px_-24px_rgba(18,35,68,0.68)] backdrop-blur-md sm:p-7"
-              style={{ backgroundColor: "rgba(18, 35, 68, 0.90)" }}
-            >
+            <div className="relative overflow-hidden rounded-[28px] border border-[#EAD093]/40 bg-[#122344]/[0.96] p-6 text-white shadow-[0_28px_70px_-24px_rgba(18,35,68,0.68)] sm:bg-[#122344]/90 sm:p-7 sm:backdrop-blur-md">
               {/* Hairline Gold Stationery Frame */}
               <div
                 className="pointer-events-none absolute inset-3.5 rounded-[22px] border border-[#EAD093]/35"
@@ -162,7 +159,7 @@ export function OnboardingFlow() {
                   <span className="h-px w-12 bg-gradient-to-l from-transparent to-[#C89F52]" />
                 </div>
 
-                <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 text-xs font-medium text-white/90 backdrop-blur-sm sm:text-sm">
+                <div className="inline-flex items-center gap-2 rounded-full bg-white/15 px-4 py-2 text-xs font-medium text-white/90 sm:bg-white/10 sm:text-sm sm:backdrop-blur-sm">
                   <Calendar className="h-3.5 w-3.5 text-[#EAD093]" />
                   <span>{previewDate}</span>
                 </div>
@@ -182,10 +179,7 @@ export function OnboardingFlow() {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="order-2 lg:order-1 lg:col-span-4"
           >
-            <div
-              className="rounded-[28px] border border-white/85 p-6 shadow-[0_24px_64px_-24px_rgba(18,35,68,0.24)] backdrop-blur-md sm:p-7"
-              style={{ backgroundColor: "rgba(255, 255, 255, 0.86)" }}
-            >
+            <div className="rounded-[28px] border border-white/85 bg-white/[0.95] p-6 shadow-[0_24px_64px_-24px_rgba(18,35,68,0.24)] sm:bg-white/[0.86] sm:p-7 sm:backdrop-blur-md">
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-accent-dark">
                 Langkah Awal
               </p>

@@ -46,11 +46,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     : "Mode tamu · Simpan & undang pasangan →";
 
   return (
-    <div className="relative min-h-screen overflow-x-clip bg-canvas pb-28 text-ink-primary md:pb-32">
+    <div className="relative min-h-screen overflow-x-clip bg-canvas pb-32 text-ink-primary md:pb-36">
       {/* Subtle Ambient Spatial Wash */}
       <div
-        className="pointer-events-none fixed inset-0 -z-0 opacity-85"
+        className="pointer-events-none fixed inset-x-0 top-0 -z-0 opacity-85"
         style={{
+          height: "100lvh",
+          transform: "translate3d(0, 0, 0)",
           background:
             "radial-gradient(60% 42% at 15% 0%, var(--brand-tint), transparent 68%), radial-gradient(48% 38% at 90% 8%, var(--brand-accent-tint), transparent 72%)",
         }}
@@ -58,7 +60,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       />
 
       {/* Slim Floating Top Bar — ZERO Left Sidebar! */}
-      <header className="sticky top-0 z-40 border-b border-brand-primary/[0.06] bg-canvas/80 backdrop-blur-xl">
+      <header
+        className="fixed inset-x-0 top-0 z-40 border-b border-brand-primary/[0.06] bg-canvas/95 md:bg-canvas/85 md:backdrop-blur-xl"
+        style={{ transform: "translate3d(0, 0, 0)", backfaceVisibility: "hidden" }}
+      >
         <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-2 px-4 sm:px-6 lg:px-10">
           <div className="flex min-w-0 items-center gap-3">
             <Link
@@ -110,7 +115,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => setQuickOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-brand-primary/15 bg-white/95 px-3.5 text-xs font-semibold text-brand-primary shadow-sm transition-all hover:border-brand-accent hover:bg-brand-accent-tint sm:px-4 sm:text-sm"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-brand-primary/15 bg-white/95 px-3 text-xs font-semibold text-brand-primary shadow-sm transition-all hover:border-brand-accent hover:bg-brand-accent-tint sm:px-4 sm:text-sm"
             >
               <Plus className="h-4 w-4 text-brand-accent-dark" />
               <span className="hidden sm:inline">Catat Cepat</span>
@@ -120,7 +125,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button
               type="button"
               onClick={() => setAiSheetOpen(true)}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-gradient-to-r from-brand-primary to-brand-primary-soft px-3.5 text-xs font-semibold text-white shadow-jewel transition-transform hover:-translate-y-0.5 sm:px-4 sm:text-sm"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-gradient-to-r from-brand-primary to-brand-primary-soft px-3 text-xs font-semibold text-white shadow-jewel transition-transform hover:-translate-y-0.5 sm:px-4 sm:text-sm"
             >
               <Sparkles className="h-4 w-4 text-brand-accent-light" />
               <span className="hidden md:inline">Tanya AI · Bantu Catat</span>
@@ -131,7 +136,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </header>
 
       {/* Main Content Canvas */}
-      <main className="relative z-10 mx-auto max-w-[1380px] px-4 pt-5 sm:px-6 lg:px-10 lg:pt-7">
+      <main className="relative z-10 mx-auto max-w-[1380px] px-4 pt-[84px] sm:px-6 sm:pt-[88px] lg:px-10 lg:pt-[92px]">
         {children}
       </main>
 
@@ -183,7 +188,12 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Mobile Floating Liquid-Glass Dock with Raised Center AI Orb (390px-safe, 0 overflow) */}
       <nav
         aria-label="Navigasi mobile Nikahin"
-        className="fixed inset-x-2.5 bottom-3 z-40 mx-auto max-w-[420px] md:hidden"
+        className="fixed inset-x-2.5 z-40 mx-auto max-w-[420px] md:hidden"
+        style={{
+          bottom: "max(0.75rem, env(safe-area-inset-bottom))",
+          transform: "translate3d(0, 0, 0)",
+          backfaceVisibility: "hidden",
+        }}
       >
         <div className="glass-dock relative grid grid-cols-5 items-center rounded-[26px] px-1.5 py-1.5">
           {NAV_ITEMS.slice(0, 2).map((item) => {
@@ -195,19 +205,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] font-semibold transition-colors",
-                  active ? "text-white" : "text-ink-secondary",
+                  "relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] font-semibold transition-colors",
+                  active
+                    ? "bg-brand-primary text-white shadow-sm"
+                    : "text-ink-secondary",
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="dock-pill-mobile"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0.5 rounded-2xl bg-brand-primary"
-                  />
-                )}
-                <Icon className="relative z-10 h-4 w-4" />
-                <span className="relative z-10 truncate">{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             );
           })}
@@ -233,19 +238,14 @@ export function AppShell({ children }: { children: ReactNode }) {
                 key={item.href}
                 href={item.href}
                 className={cn(
-                  "relative flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] font-semibold transition-colors",
-                  active ? "text-white" : "text-ink-secondary",
+                  "relative flex min-h-[48px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-1 text-[10px] font-semibold transition-colors",
+                  active
+                    ? "bg-brand-primary text-white shadow-sm"
+                    : "text-ink-secondary",
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="dock-pill-mobile"
-                    transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                    className="absolute inset-0.5 rounded-2xl bg-brand-primary"
-                  />
-                )}
-                <Icon className="relative z-10 h-4 w-4" />
-                <span className="relative z-10 truncate">{item.label}</span>
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             );
           })}

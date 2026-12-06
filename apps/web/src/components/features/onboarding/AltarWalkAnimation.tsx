@@ -50,9 +50,17 @@ export function AltarWalkAnimation() {
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const hasFinePointer =
+      typeof window !== "undefined" &&
+      window.matchMedia("(pointer: fine)").matches;
 
-    let W = typeof window !== "undefined" ? window.innerWidth : 1440;
-    let H = typeof window !== "undefined" ? window.innerHeight : 900;
+    let W =
+      canvas?.clientWidth ||
+      (typeof window !== "undefined" ? window.innerWidth : 1440);
+    let H =
+      canvas?.clientHeight ||
+      (typeof window !== "undefined" ? window.innerHeight : 900);
+    let initialized = false;
 
     // Gentle pointer micro-parallax target (-1..1)
     let targetMouseX = 0;
@@ -93,13 +101,21 @@ export function AltarWalkAnimation() {
 
     function resize() {
       if (!canvas) return;
+      const nextW = canvas.clientWidth || window.innerWidth;
+      const nextH = canvas.clientHeight || window.innerHeight;
+      if (
+        initialized &&
+        Math.abs(nextW - W) < 2 &&
+        Math.abs(nextH - H) < 180
+      ) {
+        return;
+      }
+      initialized = true;
+      W = nextW;
+      H = nextH;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth;
-      H = window.innerHeight;
       canvas.width = Math.floor(W * dpr);
       canvas.height = Math.floor(H * dpr);
-      canvas.style.width = `${W}px`;
-      canvas.style.height = `${H}px`;
       if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
@@ -238,7 +254,7 @@ export function AltarWalkAnimation() {
 
     resize();
     window.addEventListener("resize", resize);
-    if (!reducedMotion) {
+    if (!reducedMotion && hasFinePointer) {
       window.addEventListener("pointermove", onPointerMove, { passive: true });
     }
 
@@ -250,7 +266,7 @@ export function AltarWalkAnimation() {
       renderFrame(2.0, 0);
     } else {
       const tick = (now: number) => {
-        const dt = Math.min((now - lastMs) / 1000, 0.05);
+        const dt = Math.min((now - lastMs) / 1000, 0.033);
         lastMs = now;
         renderFrame((now - startMs) / 1000, dt);
         rafId = requestAnimationFrame(tick);
@@ -267,7 +283,8 @@ export function AltarWalkAnimation() {
 
   return (
     <div
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none bg-[#F8F6F1]"
+      className="pointer-events-none fixed inset-x-0 top-0 z-0 w-full overflow-hidden select-none bg-[#F8F6F1]"
+      style={{ height: "100lvh", transform: "translate3d(0, 0, 0)" }}
       aria-hidden="true"
     >
       {/* Animated Anime Indonesian Wedding Altar Layer (Ken Burns Dolly + Gentle Step Glide) */}

@@ -76,6 +76,7 @@
     color: var(--ink-primary);
     font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
     overflow-x: clip;
+    overscroll-behavior-x: none;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -151,14 +152,28 @@
   box-shadow: 0 22px 54px -28px rgba(16, 27, 48, 0.14);
 }
 
+@media (max-width: 767px) {
+  .spatial-surface {
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .glass-dock {
+    background: rgba(255, 255, 255, 0.95);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}
+
 /* ============================================================
    Production Intro Stage (100% faithful to nikahin-intro.html)
    ============================================================ */
 .intro-stage {
   position: relative;
   width: 100vw;
+  height: 100dvh;
   min-height: 100svh;
-  height: 100vh;
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -191,7 +206,8 @@
   position: absolute;
   inset: 0;
   width: 100vw;
-  height: 100vh;
+  height: 100dvh;
+  min-height: 100svh;
   z-index: 4;
   pointer-events: none;
   overflow: hidden;

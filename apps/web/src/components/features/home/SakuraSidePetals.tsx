@@ -51,7 +51,9 @@ export function SakuraSidePetals() {
     ).matches;
 
     let W = window.innerWidth;
-    let H = window.innerHeight;
+    let H = canvas.clientHeight || window.innerHeight;
+    let lastW = 0;
+    let lastH = 0;
 
     const createPetals = (): SidePetal[] => {
       const countPerSide = W < 768 ? 8 : 14;
@@ -86,15 +88,27 @@ export function SakuraSidePetals() {
 
     function resize() {
       if (!canvas || !ctx) return;
+      const nextW = window.innerWidth;
+      const nextH = canvas.clientHeight || window.innerHeight;
+      if (
+        lastW > 0 &&
+        Math.abs(nextW - lastW) < 2 &&
+        Math.abs(nextH - lastH) < 180
+      ) {
+        return;
+      }
+      const widthChanged = Math.abs(nextW - lastW) >= 2;
+      lastW = nextW;
+      lastH = nextH;
+      W = nextW;
+      H = nextH;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth;
-      H = window.innerHeight;
       canvas.width = Math.floor(W * dpr);
       canvas.height = Math.floor(H * dpr);
-      canvas.style.width = `${W}px`;
-      canvas.style.height = `${H}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      petals = createPetals();
+      if (widthChanged || petals.length === 0) {
+        petals = createPetals();
+      }
     }
 
     function drawSakuraBlossom(
@@ -233,7 +247,7 @@ export function SakuraSidePetals() {
       render(0, 0);
     } else {
       const tick = (now: number) => {
-        const dt = Math.min((now - lastMs) / 1000, 0.05);
+        const dt = Math.min((now - lastMs) / 1000, 0.033);
         lastMs = now;
         render((now - startMs) / 1000, dt);
         rafId = requestAnimationFrame(tick);
@@ -251,7 +265,12 @@ export function SakuraSidePetals() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-20 h-full w-full"
+      className="pointer-events-none fixed inset-x-0 top-0 z-20 w-full"
+      style={{
+        height: "100lvh",
+        transform: "translate3d(0, 0, 0)",
+        willChange: "transform",
+      }}
     />
   );
 }

@@ -15,6 +15,7 @@ import {
   SavingEntrySchema,
   ExpenseSchema,
   VendorSummarySchema,
+  VendorSurveyMediaSchema,
   ConceptStateSchema,
   OnboardingProfileSchema,
   PositiveIdrAmountSchema,
@@ -25,6 +26,7 @@ import {
   type Expense,
   type PaymentType,
   type VendorSummary,
+  type VendorSurveyMedia,
   type VendorStatus,
   type ThemePreset,
   type AiActionDraft,
@@ -73,6 +75,78 @@ function sanitizeReferenceLinks(raw: unknown): string[] {
     }
   }
   return valid;
+}
+
+function sanitizeSurveyMedia(
+  items: VendorSurveyMedia[] | undefined,
+): VendorSurveyMedia[] {
+  if (!Array.isArray(items) || items.length === 0) return [];
+  const valid: VendorSurveyMedia[] = [];
+  for (const item of items) {
+    const parsed = VendorSurveyMediaSchema.safeParse(item);
+    if (parsed.success) {
+      valid.push(parsed.data);
+      if (valid.length >= 5) break;
+    }
+  }
+  return valid;
+}
+
+function inferMediaKindFromKey(key: string): {
+  kind: "image" | "video" | "pdf";
+  mimeType: string;
+} {
+  const lower = key.toLowerCase();
+  if (lower.endsWith(".mp4")) return { kind: "video", mimeType: "video/mp4" };
+  if (lower.endsWith(".webm")) return { kind: "video", mimeType: "video/webm" };
+  if (lower.endsWith(".mov")) {
+    return { kind: "video", mimeType: "video/quicktime" };
+  }
+  if (lower.endsWith(".pdf")) {
+    return { kind: "pdf", mimeType: "application/pdf" };
+  }
+  if (lower.endsWith(".png")) return { kind: "image", mimeType: "image/png" };
+  if (lower.endsWith(".webp")) return { kind: "image", mimeType: "image/webp" };
+  return { kind: "image", mimeType: "image/jpeg" };
+}
+
+function syncVendorSurveyKeysNonBlocking(
+  weddingId: string,
+  vendorId: string,
+  vendor: {
+    category: string;
+    quotedPrice: number;
+    rating: number;
+    notes: string;
+  },
+  surveyMedia: VendorSurveyMedia[],
+): void {
+  if (typeof fetch !== "function" || !UUID_REGEX.test(vendorId)) return;
+  const attachmentKeys = surveyMedia
+    .map((m) => m.storageKey)
+    .filter((k): k is string => Boolean(k))
+    .slice(0, 5);
+  if (attachmentKeys.length === 0) return;
+
+  void fetch(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/vendors/${encodeURIComponent(vendorId)}/surveys`,
+    {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        packageName: vendor.category || "",
+        quotedPrice: vendor.quotedPrice ?? null,
+        pros: [],
+        cons: [],
+        rating: Math.max(1, Math.min(5, Math.round(vendor.rating || 4))),
+        notes: vendor.notes || "",
+        attachmentKeys,
+      }),
+    },
+  ).catch(() => {
+    // Non-blocking sync; keep optimistic state
+  });
 }
 
 export interface WorkspaceUser {
@@ -255,6 +329,28 @@ function remoteWeddingToSnapshot(
       v.quotedPrice ?? latestSurvey?.quotedPrice ?? v.initialEstimate ?? 0;
     const resolvedRating = v.rating ?? latestSurvey?.rating ?? 4.5;
     const resolvedNotes = v.notes ?? latestSurvey?.notes ?? "";
+    const rawAttachmentKeys =
+      latestSurvey &&
+      "attachmentKeys" in latestSurvey &&
+      Array.isArray((latestSurvey as { attachmentKeys?: unknown }).attachmentKeys)
+        ? ((latestSurvey as { attachmentKeys: unknown[] }).attachmentKeys.filter(
+            (k): k is string => typeof k === "string" && k.length > 0,
+          ) as string[])
+        : [];
+    const mappedSurveyMedia: VendorSurveyMedia[] = rawAttachmentKeys
+      .slice(0, 5)
+      .map((storageKey, idx) => {
+        const inferred = inferMediaKindFromKey(storageKey);
+        const fileName = storageKey.split("/").pop() ?? `lampiran-${idx + 1}`;
+        return {
+          id: `r2_${v.id}_${idx}`,
+          name: fileName.slice(0, 200),
+          kind: inferred.kind,
+          mimeType: inferred.mimeType,
+          sizeBytes: 1,
+          storageKey,
+        };
+      });
 
     return {
       id: v.id,
@@ -266,6 +362,9 @@ function remoteWeddingToSnapshot(
       status: v.status,
       notes: resolvedNotes,
       ...(v.photoUrl ? { photoUrl: v.photoUrl } : {}),
+      ...(mappedSurveyMedia.length > 0
+        ? { surveyMedia: mappedSurveyMedia }
+        : {}),
     };
   });
 
@@ -376,6 +475,7 @@ export interface AddVendorInput {
   status?: VendorStatus;
   notes?: string;
   photoUrl?: string;
+  surveyMedia?: VendorSurveyMedia[];
 }
 
 export interface GuestWorkspaceContextValue {
@@ -400,6 +500,10 @@ export interface GuestWorkspaceContextValue {
   addExpense: (input: AddExpenseInput) => { ok: boolean; error?: string };
   addVendor: (input: AddVendorInput) => { ok: boolean; error?: string };
   updateVendorStatus: (vendorId: string, status: VendorStatus) => void;
+  updateVendorMedia: (
+    vendorId: string,
+    surveyMedia: VendorSurveyMedia[],
+  ) => void;
   updateConcept: (partial: Partial<ExtendedConceptState>) => void;
   setThemePreset: (
     preset: ThemePreset,
@@ -814,6 +918,12 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
   const addVendor = useCallback(
     (input: AddVendorInput): { ok: boolean; error?: string } => {
       const localId = createLocalId("ven");
+      const safeMedia = sanitizeSurveyMedia(input.surveyMedia);
+      const firstImageUrl = safeMedia.find(
+        (m) => m.kind === "image" && Boolean(m.url),
+      )?.url;
+      const resolvedPhotoUrl = input.photoUrl?.trim() || firstImageUrl;
+
       const candidate: VendorSummary = {
         id: localId,
         name: input.name.trim(),
@@ -823,7 +933,8 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         rating: Math.min(5, Math.max(0, input.rating ?? 4.5)),
         status: input.status ?? "to_survey",
         notes: (input.notes ?? "").trim(),
-        ...(input.photoUrl ? { photoUrl: input.photoUrl } : {}),
+        ...(resolvedPhotoUrl ? { photoUrl: resolvedPhotoUrl } : {}),
+        ...(safeMedia.length > 0 ? { surveyMedia: safeMedia } : {}),
       };
       const validated = VendorSummarySchema.safeParse(candidate);
       if (!validated.success) {
@@ -838,6 +949,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       }));
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
         const matchedCat = snapshotRef.current.budgetCategories.find(
           (c) =>
             c.name.toLowerCase() === validated.data.category.toLowerCase(),
@@ -845,7 +957,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         const validCategoryId =
           matchedCat && UUID_REGEX.test(matchedCat.id) ? matchedCat.id : null;
 
-        void createRemoteVendor(weddingIdRef.current, {
+        void createRemoteVendor(activeWeddingId, {
           categoryId: validCategoryId,
           name: validated.data.name,
           city: validated.data.city,
@@ -861,6 +973,14 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
                   item.id === localId ? { ...item, id: serverId } : item,
                 ),
               }));
+            }
+            if (serverId && safeMedia.length > 0) {
+              syncVendorSurveyKeysNonBlocking(
+                activeWeddingId,
+                serverId,
+                validated.data,
+                safeMedia,
+              );
             }
           })
           .catch(() => {
@@ -888,6 +1008,43 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         }).catch(() => {
           // Keep optimistic state
         });
+      }
+    },
+    [],
+  );
+
+  const updateVendorMedia = useCallback(
+    (vendorId: string, surveyMedia: VendorSurveyMedia[]) => {
+      const safeMedia = sanitizeSurveyMedia(surveyMedia);
+      const targetVendor = snapshotRef.current.vendors.find(
+        (v) => v.id === vendorId,
+      );
+
+      setSnapshot((prev) => ({
+        ...prev,
+        vendors: prev.vendors.map((v) => {
+          if (v.id !== vendorId) return v;
+          const nextVendor: VendorSummary = { ...v };
+          if (safeMedia.length > 0) {
+            nextVendor.surveyMedia = safeMedia;
+          } else {
+            delete nextVendor.surveyMedia;
+          }
+          return nextVendor;
+        }),
+      }));
+
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        targetVendor
+      ) {
+        syncVendorSurveyKeysNonBlocking(
+          weddingIdRef.current,
+          vendorId,
+          targetVendor,
+          safeMedia,
+        );
       }
     },
     [],
@@ -1102,6 +1259,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       addExpense,
       addVendor,
       updateVendorStatus,
+      updateVendorMedia,
       updateConcept,
       setThemePreset,
       applyAiDraft,
@@ -1127,6 +1285,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       addExpense,
       addVendor,
       updateVendorStatus,
+      updateVendorMedia,
       updateConcept,
       setThemePreset,
       applyAiDraft,

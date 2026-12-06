@@ -106,6 +106,23 @@ export const VENDOR_STATUSES = [
 export const VendorStatusSchema = z.enum(VENDOR_STATUSES);
 export type VendorStatus = z.infer<typeof VendorStatusSchema>;
 
+export const VENDOR_MEDIA_KINDS = ["image", "video", "pdf"] as const;
+export const VendorMediaKindSchema = z.enum(VENDOR_MEDIA_KINDS);
+export type VendorMediaKind = z.infer<typeof VendorMediaKindSchema>;
+
+export const VendorSurveyMediaSchema = z.object({
+  id: z.string().trim().min(1).max(128),
+  name: z.string().trim().min(1).max(200),
+  kind: z.enum(VENDOR_MEDIA_KINDS),
+  mimeType: z.string().trim().min(1).max(120),
+  sizeBytes: z.number().int().min(1).max(25 * 1024 * 1024),
+  url: SafeMediaUrlSchema.optional(),
+  localMediaId: z.string().trim().min(1).max(128).optional(),
+  storageKey: z.string().trim().min(1).max(512).optional(),
+  createdAt: z.string().optional(),
+});
+export type VendorSurveyMedia = z.infer<typeof VendorSurveyMediaSchema>;
+
 export const VendorSummarySchema = z.object({
   id: z.string().trim().min(1).max(128),
   name: z.string().trim().min(1, "Nama vendor wajib diisi").max(120),
@@ -116,6 +133,7 @@ export const VendorSummarySchema = z.object({
   status: VendorStatusSchema,
   notes: z.string().trim().max(1000),
   photoUrl: SafeMediaUrlSchema.optional(),
+  surveyMedia: z.array(VendorSurveyMediaSchema).max(5).optional(),
 });
 export type VendorSummary = z.infer<typeof VendorSummarySchema>;
 
