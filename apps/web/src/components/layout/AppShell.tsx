@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         aria-label="Navigasi mobile Nikahin"
         className="fixed inset-x-2.5 bottom-3 z-40 mx-auto max-w-[420px] md:hidden"
       >
-        <div className="glass-dock relative grid grid-cols-6 items-center rounded-[26px] px-1 py-1.5">
+        <div className="glass-dock relative grid grid-cols-5 items-center rounded-[26px] px-1.5 py-1.5">
           {NAV_ITEMS.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const active =
@@ -211,7 +211,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </div>
 
-          {NAV_ITEMS.slice(2).map((item) => {
+          {NAV_ITEMS.slice(2, 4).map((item) => {
             const Icon = item.icon;
             const active =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
