@@ -6,19 +6,19 @@
 
 ## 1. Status Terkini (Per 2026-12-06)
 - **Nama Brand Final (Terkunci):** **Nikah*in*** · **Tagline:** *Nikahin tanpa ribet*
-- **Fase Aktif:** **Tahap 3 Docker Live + Real Gemini AI (`gemini-3.5-flash-lite`) + Security Hardening SELESAI & TERVERIFIKASI** (`dbConfigured: true`, `r2Configured: true`, `geminiConfigured: true`) → Siap uji langsung dari browser/HP lalu geser Notion `ST-01`–`ST-10` ke `Done` & deploy Vercel.
+- **Fase Aktif:** **MVP FULL QA SIGNED-OFF & READY TO DEPLOY (`ST-01`–`ST-10` `Done` · `TC-2`–`TC-13` `Pass`)** — Seluruh 4 integrasi live aktif (`dbConfigured`, `r2Configured`, `geminiConfigured`, `googleAuthConfigured` = `true`), 35/35 Full Live E2E API QA + 36/36 Dynamic Security + 34/34 Vitest + 5/5 Typecheck + 11/11 Build + 7/7 SSR Route Smoke **100% PASS**.
 - **Desain & UX Terkunci (Sudah Dipoles & Lolos Uji HP/Web):**
-  - Intro tanpa crop cincin tangan cowo (`/`), `/start` (`/mulai` redirect `307`) dengan ilustrasi anime pengantin Indonesia serong altar (144 KB terkompresi) & framing 3-kolom terbuka tengah, navigasi top-bar solid di Desktop + flush bottom-bar solid di Mobile (0 overlap, RGB CSS tokens anti-transparan), kelopak sakura GPU CSS di tepi kiri-kanan seluruh tab (`AppShell.tsx`), serta upload/gallery/HTML5 video player untuk Foto & Video Survey Vendor (`<= 25 MB`).
+  - Intro tanpa crop cincin tangan cowo (`/`), `/start` (`/mulai` redirect `307`) dengan ilustrasi anime pengantin Indonesia serong altar tajam (741 KB asli, tanpa wash kabut) & framing 3-kolom terbuka tengah, navigasi top-bar solid di Desktop + flush bottom-bar solid di Mobile (0 overlap, RGB CSS tokens anti-transparan), kelopak sakura GPU CSS di tepi kiri-kanan seluruh tab (`AppShell.tsx`), serta upload/gallery/HTML5 video player untuk Foto & Video Survey Vendor (`<= 25 MB`).
 - **Infrastruktur Lokal & Security Hardening (Terverifikasi):**
-  - Docker Compose (`docker-compose.yml`): `nikahin-postgres` (`postgres:16-alpine`, healthy, 16 tabel Drizzle + Better Auth ter-push) + `nikahin-s3` (`rustfs/rustfs:latest`, bucket privat `nikahin-private` + CORS aktif; menggantikan MinIO yang image Docker Hub-nya terkunci).
-  - Server produksi lokal hidup di **`http://localhost:3001`** (port 3000 dipakai proses Remotion lain di mesin lokal) & Wi-Fi LAN `http://192.168.100.242:3001`.
-  - Security Hardening: HTTP Security Headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`, `poweredByHeader: false`) di `apps/web/next.config.ts`; `trustedOrigins` + `useSecureCookies` + minimal 8-char password di `packages/api/src/auth.ts`; rate limit `POST /invites/:code/accept` (10/5m) & `POST /uploads/presign` (30/m) + global safe `onError` + fail-fast `409` `POST /invites` saat anggota sudah 2 di `packages/api/src/app.ts`.
-  - Audit Dependensi (`pnpm audit --prod`): turun dari **7 → 1** (`drizzle-orm` naik `0.40.1 → 0.45.4`, `postcss >= 8.5.23`, `uuid >= 11.1.1`; tersisa 1 advisory `zod` v3 yang sudah dimitigasi batas `.max()` array ketat).
-  - Verifikasi Fresh: `pnpm -r typecheck` **5/5 pass**, Vitest **34/34 pass**, `next build` **11/11 static + 3 dynamic pass**, & **36/36 Live E2E Security assertions pass** (Sign-up Better Auth + HttpOnly/SameSite cookie, migrasi tamu idempoten, IDOR `403`, hapus kategori `409`, upload/download S3 privat + blokir `.svg`/traversal/anon `403`, couple invite maks 2).
-- **Langkah Berikutnya (Menuju Ready to Deploy & `Done`):**
-  1. Isi `GEMINI_API_KEY` (dari `aistudio.google.com`) & opsional `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` di `.env` lalu restart server.
-  2. Verifikasi live chat Gemini 2.5 Flash → konfirmasi draf ke DB & geser Notion `ST-01`–`ST-10` + Tosca QA ke **`Done` / `Pass`**.
-  3. Deploy produksi ke Vercel + Neon Postgres + Cloudflare R2.
+  - Docker Compose (`docker-compose.yml`): `nikahin-postgres` (`postgres:16-alpine`, healthy, 16 tabel Drizzle + Better Auth ter-push) + `nikahin-s3` (`rustfs/rustfs:latest`, bucket privat `nikahin-private` + CORS aktif).
+  - Server produksi lokal hidup di **`http://localhost:3001`** & Wi-Fi LAN `http://192.168.100.242:3001`.
+  - Security Hardening: HTTP Security Headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`, `poweredByHeader: false`); `trustedOrigins` + `useSecureCookies` + minimal 8-char password; rate limit `POST /invites/:code/accept` & `POST /uploads/presign` + global safe `onError` + fail-fast `409` `POST /invites` saat anggota sudah 2; fix multi-turn AI chat ordering (`nowMs` vs `nowMs + 1` pada `ai_chat_messages`) agar draf lama tidak terulang.
+  - Audit Dependensi (`pnpm audit --prod`): turun dari **7 → 1** (`drizzle-orm 0.45.4`, `postcss >= 8.5.23`, `uuid >= 11.1.1`; tersisa 1 advisory `zod` v3 yang dimitigasi batas `.max()` ketat).
+  - Notion Synced: Jira Board `FOUND-1`/`FOUND-2` & `ST-01`–`ST-10` → **`Done`**; Tosca QA `TC-1`–`TC-13` → **`Pass`** (`2026-12-06`).
+- **Langkah Berikutnya (Tahap 4 — Production Deploy):**
+  1. Siapkan akun cloud produksi: **Neon Postgres** (database), **Cloudflare R2** (private bucket + CORS), & update Google OAuth Redirect URI ke domain produksi.
+  2. Push repo ke GitHub & deploy `@repo/web` ke **Vercel** dengan env produksi (`DATABASE_URL`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `NEXT_PUBLIC_APP_URL`, `GOOGLE_CLIENT_ID`/`SECRET`, `GEMINI_API_KEY`, `R2_*`).
+  3. Jalankan `db:push` ke Neon + smoke test produksi dari PC & HP.
 
 ---
 

@@ -1432,11 +1432,13 @@ weddingRoutes.post("/ai/chat", async (c) => {
   });
 
   const saved = await db.transaction(async (tx) => {
+    const nowMs = Date.now();
     await tx.insert(aiChatMessages).values({
       weddingId,
       userId: user.id,
       role: "user",
       content: parsed.data.message,
+      createdAt: new Date(nowMs),
     });
 
     const [assistantMsg] = await tx
@@ -1446,6 +1448,7 @@ weddingRoutes.post("/ai/chat", async (c) => {
         userId: user.id,
         role: "assistant",
         content: aiResult.reply,
+        createdAt: new Date(nowMs + 1),
       })
       .returning();
 
