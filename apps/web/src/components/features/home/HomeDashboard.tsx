@@ -27,23 +27,94 @@ const STATUS_LABEL_MAP: Record<string, string> = {
   rejected: "Ditolak",
 };
 
+/**
+ * Isolated 1-second countdown widget so ticking seconds NEVER re-render the rest of HomeDashboard.
+ */
+function WeddingCountdown({ targetDateIso }: { targetDateIso: string | null }) {
+  const [now, setNow] = useState<Date>(() => new Date());
+
+  useEffect(() => {
+    if (!targetDateIso) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) {
+        setNow(new Date());
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [targetDateIso]);
+
+  const countdown = getCountdownParts(targetDateIso, now);
+
+  if (!countdown.hasDate || countdown.isPast) {
+    return (
+      <Link
+        href="/start"
+        className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-brand-border-accent bg-white/95 px-5 text-xs font-semibold text-brand-primary shadow-sm transition-colors hover:bg-brand-accent-tint"
+      >
+        <span>Atur rencana tanggal pernikahan</span>
+        <ArrowUpRight className="h-3.5 w-3.5 text-brand-accent-dark" />
+      </Link>
+    );
+  }
+
+  return (
+    <div className="space-y-2.5">
+      <p className="hidden font-serif text-xl font-semibold text-brand-primary lg:block">
+        {countdown.days} hari lagi menuju Hari-H
+      </p>
+      <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+        {[
+          { value: String(countdown.days), label: "hari", highlight: true },
+          {
+            value: String(countdown.hours).padStart(2, "0"),
+            label: "jam",
+            highlight: false,
+          },
+          {
+            value: String(countdown.minutes).padStart(2, "0"),
+            label: "mnt",
+            highlight: false,
+          },
+          {
+            value: String(countdown.seconds).padStart(2, "0"),
+            label: "dtk",
+            highlight: false,
+          },
+        ].map((unit) => (
+          <div
+            key={unit.label}
+            className={cn(
+              "flex min-w-0 flex-col items-center rounded-2xl border px-2 py-2.5 shadow-sm sm:min-w-[70px] sm:px-3.5 sm:backdrop-blur-md",
+              unit.highlight
+                ? "border-brand-accent/60 bg-brand-primary text-white"
+                : "border-brand-primary/10 bg-white/95 text-brand-primary",
+            )}
+          >
+            <span className="font-serif text-xl font-semibold leading-none tabular-nums sm:text-2xl">
+              {unit.value}
+            </span>
+            <span
+              className={cn(
+                "mt-1 text-[10px] font-medium",
+                unit.highlight ? "text-brand-accent-light" : "text-ink-muted",
+              )}
+            >
+              {unit.label}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function HomeDashboard() {
   const { snapshot, savingsSummary, budgetSummary, setThemePreset } =
     useGuestWorkspace();
 
-  const [now, setNow] = useState<Date>(() => new Date());
-
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      setNow(new Date());
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const targetDateIso = snapshot.profile.isDateUnsure
     ? null
     : snapshot.profile.targetDate;
-  const countdown = getCountdownParts(targetDateIso, now);
   const activeTheme = getThemeMeta(snapshot.concept.themePreset);
 
   const featuredVendors = snapshot.vendors.filter((v) => v.photoUrl).slice(0, 2);
@@ -94,7 +165,7 @@ export function HomeDashboard() {
             </h1>
 
             <p className="mt-1 text-xs font-medium text-ink-secondary sm:text-sm">
-              {countdown.hasDate
+              {targetDateIso
                 ? `${formatIndoDate(snapshot.profile.targetDate)} · `
                 : ""}
               {snapshot.concept.themeTitle || activeTheme.name}
@@ -106,65 +177,9 @@ export function HomeDashboard() {
             aria-hidden="true"
           />
 
-          {/* Live Ticking Countdown — 390px safe grid-cols-4 */}
+          {/* Live Ticking Countdown — isolated so 1s ticks never re-render Beranda */}
           <div className="w-full max-w-[310px] shrink-0 lg:w-auto lg:max-w-none">
-            {countdown.hasDate && !countdown.isPast ? (
-              <div className="space-y-2.5">
-                <p className="hidden font-serif text-xl font-semibold text-brand-primary lg:block">
-                  {countdown.days} hari lagi menuju Hari-H
-                </p>
-                <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
-                  {[
-                    { value: String(countdown.days), label: "hari", highlight: true },
-                    {
-                      value: String(countdown.hours).padStart(2, "0"),
-                      label: "jam",
-                      highlight: false,
-                    },
-                    {
-                      value: String(countdown.minutes).padStart(2, "0"),
-                      label: "mnt",
-                      highlight: false,
-                    },
-                    {
-                      value: String(countdown.seconds).padStart(2, "0"),
-                      label: "dtk",
-                      highlight: false,
-                    },
-                  ].map((unit) => (
-                    <div
-                      key={unit.label}
-                      className={cn(
-                        "flex min-w-0 flex-col items-center rounded-2xl border px-2 py-2.5 shadow-sm backdrop-blur-md sm:min-w-[70px] sm:px-3.5",
-                        unit.highlight
-                          ? "border-brand-accent/60 bg-brand-primary text-white"
-                          : "border-brand-primary/10 bg-white/95 text-brand-primary",
-                      )}
-                    >
-                      <span className="font-serif text-xl font-semibold leading-none tabular-nums sm:text-2xl">
-                        {unit.value}
-                      </span>
-                      <span
-                        className={cn(
-                          "mt-1 text-[10px] font-medium",
-                          unit.highlight ? "text-brand-accent-light" : "text-ink-muted",
-                        )}
-                      >
-                        {unit.label}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <Link
-                href="/start"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-brand-border-accent bg-white/90 px-5 text-xs font-semibold text-brand-primary shadow-sm transition-colors hover:bg-brand-accent-tint"
-              >
-                <span>Atur rencana tanggal pernikahan</span>
-                <ArrowUpRight className="h-3.5 w-3.5 text-brand-accent-dark" />
-              </Link>
-            )}
+            <WeddingCountdown targetDateIso={targetDateIso} />
           </div>
         </div>
       </section>
@@ -323,6 +338,8 @@ export function HomeDashboard() {
                   <img
                     src={vendor.photoUrl}
                     alt={`${vendor.name} — ${vendor.category}`}
+                    loading="lazy"
+                    decoding="async"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                   <div
@@ -340,7 +357,7 @@ export function HomeDashboard() {
                     </span>
                   </div>
 
-                  <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-white/92 px-3.5 py-2.5 text-brand-primary shadow-sm backdrop-blur-md">
+                  <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-white/95 px-3.5 py-2.5 text-brand-primary shadow-sm sm:bg-white/92 sm:backdrop-blur-md">
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="truncate font-serif text-lg font-semibold leading-tight">
                         {vendor.name}

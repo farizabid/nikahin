@@ -168,8 +168,6 @@ export function NikahinIntro() {
       ctx.rotate(rot);
       ctx.scale(1, 0.58 + 0.42 * Math.abs(Math.cos(tilt)));
       ctx.globalAlpha = alpha;
-      ctx.shadowColor = "rgba(195, 152, 72, 0.28)";
-      ctx.shadowBlur = 6;
       for (let k = 0; k < 5; k++) {
         ctx.save();
         ctx.rotate((k * Math.PI * 2) / 5);
@@ -182,7 +180,6 @@ export function NikahinIntro() {
         ctx.stroke();
         ctx.restore();
       }
-      ctx.shadowBlur = 0;
       ctx.fillStyle = "#D4A44C";
       ctx.beginPath();
       ctx.arc(0, 0, r * 0.28, 0, Math.PI * 2);
@@ -219,8 +216,10 @@ export function NikahinIntro() {
       ctxB.clearRect(0, 0, W, H);
       ctxF.clearRect(0, 0, W, H);
 
-      // 1. Background warm sunlit champagne bokeh orbs (16)
-      for (let i = 0; i < 16; i++) {
+      // 1. Background warm sunlit champagne bokeh orbs (fewer on mobile for smooth 60fps)
+      const isMob = W <= 768;
+      const bokehCount = isMob ? 8 : 16;
+      for (let i = 0; i < bokehCount; i++) {
         const bx =
           ((seeded(i + 1) * W + t * (10 + seeded(i + 15) * 14)) % (W + 120)) -
           60;
@@ -236,10 +235,11 @@ export function NikahinIntro() {
         ctxB.fill();
       }
 
-      // 2. Continuous grand drifting bridal petals & white melati blossoms (48 -> total 64 elements!)
-      const pScale = W <= 768 ? 0.65 : 1;
+      // 2. Continuous grand drifting bridal petals & white melati blossoms
+      const pScale = isMob ? 0.65 : 1;
+      const petalCount = isMob ? 22 : 48;
       const palette = ["#E8C97F", "#F2C6CE", "#EAD7AE", "#F6D8DF", "#D9AE59"];
-      for (let i = 0; i < 48; i++) {
+      for (let i = 0; i < petalCount; i++) {
         const front = i % 3 === 0;
         const ctx = front ? ctxF : ctxB;
         const speedX = (front ? 48 : 26) + seeded(i + 60) * 40;
@@ -485,10 +485,17 @@ export function NikahinIntro() {
       }
     }
 
+    let lastIdleDraw = 0;
     function loop(now: number) {
       if (disposed) return;
-      const t = (now - startMs) / 1000;
-      renderFrame(t);
+      if (!document.hidden) {
+        const t = (now - startMs) / 1000;
+        const isMobIdle = W <= 768 && t > 5.4;
+        if (!isMobIdle || now - lastIdleDraw >= 33) {
+          lastIdleDraw = now;
+          renderFrame(t);
+        }
+      }
       rafId = requestAnimationFrame(loop);
     }
 
