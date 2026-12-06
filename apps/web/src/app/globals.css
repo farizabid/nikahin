@@ -5,68 +5,116 @@
 :root,
 [data-theme="navy-gold"] {
   --brand-primary: #122344;
+  --brand-primary-rgb: 18 35 68;
   --brand-primary-soft: #1e3663;
+  --brand-primary-soft-rgb: 30 54 99;
   --brand-tint: #eef2f9;
+  --brand-tint-rgb: 238 242 249;
   --brand-accent: #c89f52;
+  --brand-accent-rgb: 200 159 82;
   --brand-accent-light: #ead093;
+  --brand-accent-light-rgb: 234 208 147;
   --brand-accent-dark: #9a7124;
+  --brand-accent-dark-rgb: 154 113 36;
   --brand-accent-tint: #fbf6ea;
+  --brand-accent-tint-rgb: 251 246 234;
   --brand-border-accent: rgba(200, 159, 82, 0.34);
   --bg-canvas: #f6f8fb;
+  --bg-canvas-rgb: 246 248 251;
   --surface-card: #ffffff;
+  --surface-card-rgb: 255 255 255;
   --ink-primary: #101b30;
+  --ink-primary-rgb: 16 27 48;
   --ink-secondary: #4e5c75;
+  --ink-secondary-rgb: 78 92 117;
   --ink-muted: #66738a;
+  --ink-muted-rgb: 102 115 138;
   --ripple-x: 50%;
   --ripple-y: 50%;
 }
 
 [data-theme="sage-ivory"] {
   --brand-primary: #244236;
+  --brand-primary-rgb: 36 66 54;
   --brand-primary-soft: #315949;
+  --brand-primary-soft-rgb: 49 89 73;
   --brand-tint: #eef4f0;
+  --brand-tint-rgb: 238 244 240;
   --brand-accent: #b8934c;
+  --brand-accent-rgb: 184 147 76;
   --brand-accent-light: #e2c98f;
+  --brand-accent-light-rgb: 226 201 143;
   --brand-accent-dark: #8b6929;
+  --brand-accent-dark-rgb: 139 105 41;
   --brand-accent-tint: #faf6ec;
+  --brand-accent-tint-rgb: 250 246 236;
   --brand-border-accent: rgba(184, 147, 76, 0.36);
   --bg-canvas: #f7f8f5;
+  --bg-canvas-rgb: 247 248 245;
   --surface-card: #ffffff;
+  --surface-card-rgb: 255 255 255;
   --ink-primary: #162820;
+  --ink-primary-rgb: 22 40 32;
   --ink-secondary: #485f55;
+  --ink-secondary-rgb: 72 95 85;
   --ink-muted: #5d7369;
+  --ink-muted-rgb: 93 115 105;
 }
 
 [data-theme="burgundy-gold"] {
   --brand-primary: #5a1d2b;
+  --brand-primary-rgb: 90 29 43;
   --brand-primary-soft: #77283a;
+  --brand-primary-soft-rgb: 119 40 58;
   --brand-tint: #f7eef0;
+  --brand-tint-rgb: 247 238 240;
   --brand-accent: #c99d4e;
+  --brand-accent-rgb: 201 157 78;
   --brand-accent-light: #ecd298;
+  --brand-accent-light-rgb: 236 210 152;
   --brand-accent-dark: #976f25;
+  --brand-accent-dark-rgb: 151 111 37;
   --brand-accent-tint: #fcf7eb;
+  --brand-accent-tint-rgb: 252 247 235;
   --brand-border-accent: rgba(201, 157, 78, 0.36);
   --bg-canvas: #faf7f7;
+  --bg-canvas-rgb: 250 247 247;
   --surface-card: #ffffff;
+  --surface-card-rgb: 255 255 255;
   --ink-primary: #2a1219;
+  --ink-primary-rgb: 42 18 25;
   --ink-secondary: #62464f;
+  --ink-secondary-rgb: 98 70 79;
   --ink-muted: #765c64;
+  --ink-muted-rgb: 118 92 100;
 }
 
 [data-theme="blush-champagne"] {
   --brand-primary: #4b2638;
+  --brand-primary-rgb: 75 38 56;
   --brand-primary-soft: #66354d;
+  --brand-primary-soft-rgb: 102 53 77;
   --brand-tint: #f7eff3;
+  --brand-tint-rgb: 247 239 243;
   --brand-accent: #c4838a;
+  --brand-accent-rgb: 196 131 138;
   --brand-accent-light: #e7bac0;
+  --brand-accent-light-rgb: 231 186 192;
   --brand-accent-dark: #96575f;
+  --brand-accent-dark-rgb: 150 87 95;
   --brand-accent-tint: #fdf4f5;
+  --brand-accent-tint-rgb: 253 244 245;
   --brand-border-accent: rgba(196, 131, 138, 0.38);
   --bg-canvas: #faf6f8;
+  --bg-canvas-rgb: 250 246 248;
   --surface-card: #ffffff;
+  --surface-card-rgb: 255 255 255;
   --ink-primary: #26141d;
+  --ink-primary-rgb: 38 20 29;
   --ink-secondary: #5e4853;
+  --ink-secondary-rgb: 94 72 83;
   --ink-muted: #735c67;
+  --ink-muted-rgb: 115 92 103;
 }
 
 @layer base {
