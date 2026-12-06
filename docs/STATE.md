@@ -6,17 +6,19 @@
 
 ## 1. Status Terkini (Per 2026-12-06)
 - **Nama Brand Final (Terkunci):** **Nikah*in*** · **Tagline:** *Nikahin tanpa ribet*
-- **Fase Aktif:** **Tahap 2 Full-Stack Core (`FOUND-1` & `FOUND-2` `Done`; `ST-01`–`ST-10` `In QA`) SELESAI & LOLOS QA KODE/KEAMANAN** → Menunggu aktivasi `.env` live (`DATABASE_URL`, `GEMINI_API_KEY`, opsional `GOOGLE_CLIENT_ID`/`R2_*`) untuk live staging E2E & deploy produksi.
-- **Desain Terkunci di Penpot (`Nikahin — Home v2 (2026 Spatial)`):**
-  - Tanpa sidebar kotak & tanpa 4 kotak menu: **Floating Liquid-Glass Dock** (mobile simetris 5-slot: `Beranda · Tabungan · [✦ AI] · Budget · Vendor`), Hero Melati-Gold Romantis (`Great Vibes` + countdown), **Twin-Ring Gold Progress Halo**, real photo Vendor Shortlist, & **4 Preset Tema Terkurasi** (`navy-gold`, `sage-ivory`, `burgundy-gold`, `blush-champagne`) dengan *View Transitions Circular Ripple*.
-- **Yang Sudah Berjalan & Terverifikasi (Tahap 1 + Tahap 2):**
-  - Monorepo `pnpm` + Turborepo: `@repo/config`, `@repo/validation` (Zod v3), `@repo/domain` (**23/23 Vitest pass**), `@repo/db` (12 tabel Drizzle + 4 tabel Better Auth PG + `client.ts` + `drizzle.config.ts`), `@repo/api` (Hono `/api/v1/*`, Better Auth Google OAuth + Email + Bearer, migrasi tamu idempoten, `FOR UPDATE` invite maks 2, R2/MinIO presigned upload `<=5MB`, **Real Gemini 2.5 Flash `@google/genai`** dengan 4 whitelist tool draf + atomic double-confirm guard + kuota 50/hari, **9/9 security test pass**), & `@repo/web` (Next.js 15 App Router, 5/5 package `typecheck` **0 error**, `next build` **10/10 halaman + 3 dynamic route lolos**).
-  - Fitur Frontend Terhubung: Hybrid Guest (`localStorage`) + Authenticated (`Better Auth` + auto `migrate-guest`), Intro tangan cowo tanpa crop cincin, route `/start` (`/mulai` redirect 307 → `/start`) dengan latar animasi anime semi-siluet pengantin berjas & berkebaya putih berjalan di altar, kelopak sakura jatuh khusus tepi kiri-kanan di `/home`, Real AI Concierge Panel (`Gemini 2.5 Flash` + fallback parser lokal + Kartu Preview Konfirmasi wajib), `/invite/[code]`, komparasi 2–3 vendor berdampingan (`ST-08`), & tautan referensi konsep anti-XSS (`ST-09`).
-  - QA Formal & Notion Sync: QA Tahap 1 **PASS**, QA Tahap 2 **PASS (0 defect)**; live smoke `http://localhost:3000/api/v1/health` (`200`), `/api/v1/weddings/me` (`401`), `/api/v1/ai/guest-chat` (`200`); Jira Board (`FOUND-1`/`FOUND-2` `Done`, `ST-01`–`ST-10` `In QA`) & 12 Test Case Tosca QA tersinkron ke Pivot v2.
+- **Fase Aktif:** **Tahap 3 Docker Live + Security Hardening SELESAI & TERVERIFIKASI** (`dbConfigured: true`, `r2Configured: true`, 36/36 live E2E + dynamic security pass) → Tinggal isi `GEMINI_API_KEY` (dan opsional `GOOGLE_CLIENT_ID`/`SECRET`) di `.env` untuk verifikasi live AI + Google 1-Klik lalu geser Notion `ST-01`–`ST-10` ke `Done` & deploy Vercel.
+- **Desain & UX Terkunci (Sudah Dipoles & Lolos Uji HP/Web):**
+  - Intro tanpa crop cincin tangan cowo (`/`), `/start` (`/mulai` redirect `307`) dengan ilustrasi anime pengantin Indonesia serong altar (144 KB terkompresi) & framing 3-kolom terbuka tengah, navigasi top-bar solid di Desktop + flush bottom-bar solid di Mobile (0 overlap, RGB CSS tokens anti-transparan), kelopak sakura GPU CSS di tepi kiri-kanan seluruh tab (`AppShell.tsx`), serta upload/gallery/HTML5 video player untuk Foto & Video Survey Vendor (`<= 25 MB`).
+- **Infrastruktur Lokal & Security Hardening (Terverifikasi):**
+  - Docker Compose (`docker-compose.yml`): `nikahin-postgres` (`postgres:16-alpine`, healthy, 16 tabel Drizzle + Better Auth ter-push) + `nikahin-s3` (`rustfs/rustfs:latest`, bucket privat `nikahin-private` + CORS aktif; menggantikan MinIO yang image Docker Hub-nya terkunci).
+  - Server produksi lokal hidup di **`http://localhost:3001`** (port 3000 dipakai proses Remotion lain di mesin lokal) & Wi-Fi LAN `http://192.168.100.242:3001`.
+  - Security Hardening: HTTP Security Headers (`CSP`, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `HSTS`, `poweredByHeader: false`) di `apps/web/next.config.ts`; `trustedOrigins` + `useSecureCookies` + minimal 8-char password di `packages/api/src/auth.ts`; rate limit `POST /invites/:code/accept` (10/5m) & `POST /uploads/presign` (30/m) + global safe `onError` + fail-fast `409` `POST /invites` saat anggota sudah 2 di `packages/api/src/app.ts`.
+  - Audit Dependensi (`pnpm audit --prod`): turun dari **7 → 1** (`drizzle-orm` naik `0.40.1 → 0.45.4`, `postcss >= 8.5.23`, `uuid >= 11.1.1`; tersisa 1 advisory `zod` v3 yang sudah dimitigasi batas `.max()` array ketat).
+  - Verifikasi Fresh: `pnpm -r typecheck` **5/5 pass**, Vitest **34/34 pass**, `next build` **11/11 static + 3 dynamic pass**, & **36/36 Live E2E Security assertions pass** (Sign-up Better Auth + HttpOnly/SameSite cookie, migrasi tamu idempoten, IDOR `403`, hapus kategori `409`, upload/download S3 privat + blokir `.svg`/traversal/anon `403`, couple invite maks 2).
 - **Langkah Berikutnya (Menuju Ready to Deploy & `Done`):**
-  1. Isi `.env` dengan `GEMINI_API_KEY` (Google AI Studio), `DATABASE_URL` (Docker `docker compose up -d` atau Neon Postgres) + `BETTER_AUTH_SECRET`, serta opsional `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` & Cloudflare R2.
-  2. Jalankan `pnpm --filter @repo/db db:push` & verifikasi live E2E (login Google/Email → migrasi tamu → chat Gemini 2.5 Flash → konfirmasi draf ke DB → undang pasangan).
-  3. Geser `ST-01`–`ST-10` & Tosca QA dari `In QA` → **`Done` / `Pass`** lalu deploy ke Vercel/Cloudflare Pages.
+  1. Isi `GEMINI_API_KEY` (dari `aistudio.google.com`) & opsional `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` di `.env` lalu restart server.
+  2. Verifikasi live chat Gemini 2.5 Flash → konfirmasi draf ke DB & geser Notion `ST-01`–`ST-10` + Tosca QA ke **`Done` / `Pass`**.
+  3. Deploy produksi ke Vercel + Neon Postgres + Cloudflare R2.
 
 ---
 

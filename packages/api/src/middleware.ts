@@ -97,15 +97,12 @@ export const requireWeddingMember: MiddlewareHandler<AppEnv> = async (
   await next();
 };
 
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const GUEST_AI_MAX_REQUESTS = 20;
-
 interface RateLimitBucket {
   count: number;
   resetAt: number;
 }
 
-const guestChatBuckets = new Map<string, RateLimitBucket>();
+const allRateLimitBuckets: Array<Map<string, RateLimitBucket>> = [];
 
 function extractClientIp(c: Context): string {
   const forwarded = c.req.header("x-forwarded-for");
@@ -116,41 +113,74 @@ function extractClientIp(c: Context): string {
   return c.req.header("x-real-ip")?.trim() || "unknown";
 }
 
-export function resetGuestChatRateLimit(): void {
-  guestChatBuckets.clear();
-}
+export function createIpRateLimit(options: {
+  maxRequests: number;
+  windowMs: number;
+  message?: string;
+}): MiddlewareHandler {
+  const buckets = new Map<string, RateLimitBucket>();
+  allRateLimitBuckets.push(buckets);
 
-export const guestChatRateLimit: MiddlewareHandler = async (c, next) => {
-  const now = Date.now();
-  const ip = extractClientIp(c);
+  return async (c, next) => {
+    const now = Date.now();
+    const ip = extractClientIp(c);
 
-  if (guestChatBuckets.size > 1000) {
-    for (const [key, bucket] of guestChatBuckets.entries()) {
-      if (bucket.resetAt <= now) {
-        guestChatBuckets.delete(key);
+    if (buckets.size > 1000) {
+      for (const [key, bucket] of buckets.entries()) {
+        if (bucket.resetAt <= now) {
+          buckets.delete(key);
+        }
       }
     }
-  }
 
-  const current = guestChatBuckets.get(ip);
-  if (!current || current.resetAt <= now) {
-    guestChatBuckets.set(ip, {
-      count: 1,
-      resetAt: now + RATE_LIMIT_WINDOW_MS,
-    });
+    const current = buckets.get(ip);
+    if (!current || current.resetAt <= now) {
+      buckets.set(ip, {
+        count: 1,
+        resetAt: now + options.windowMs,
+      });
+      await next();
+      return;
+    }
+
+    if (current.count >= options.maxRequests) {
+      const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+      c.header("Retry-After", String(retryAfter));
+      return c.json(
+        {
+          error:
+            options.message ??
+            "Terlalu banyak permintaan. Coba lagi beberapa saat lagi.",
+        },
+        429,
+      );
+    }
+
+    current.count += 1;
     await next();
-    return;
-  }
+  };
+}
 
-  if (current.count >= GUEST_AI_MAX_REQUESTS) {
-    const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
-    c.header("Retry-After", String(retryAfter));
-    return c.json(
-      { error: "Terlalu banyak permintaan. Coba lagi dalam 1 menit." },
-      429,
-    );
+export function resetGuestChatRateLimit(): void {
+  for (const map of allRateLimitBuckets) {
+    map.clear();
   }
+}
 
-  current.count += 1;
-  await next();
-};
+export const guestChatRateLimit: MiddlewareHandler = createIpRateLimit({
+  maxRequests: 20,
+  windowMs: 60_000,
+  message: "Terlalu banyak permintaan. Coba lagi dalam 1 menit.",
+});
+
+export const inviteAcceptRateLimit: MiddlewareHandler = createIpRateLimit({
+  maxRequests: 10,
+  windowMs: 5 * 60_000,
+  message: "Terlalu banyak percobaan kode undangan. Coba lagi dalam 5 menit.",
+});
+
+export const uploadPresignRateLimit: MiddlewareHandler = createIpRateLimit({
+  maxRequests: 30,
+  windowMs: 60_000,
+  message: "Terlalu banyak permintaan unggah. Coba lagi dalam 1 menit.",
+});

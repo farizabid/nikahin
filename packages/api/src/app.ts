@@ -45,9 +45,11 @@ import {
 import { isGoogleAuthConfigured } from "./auth";
 import {
   guestChatRateLimit,
+  inviteAcceptRateLimit,
   isValidUuid,
   requireAuth,
   requireWeddingMember,
+  uploadPresignRateLimit,
   type AppEnv,
 } from "./middleware";
 import {
@@ -311,6 +313,11 @@ async function buildWeddingContextSummary(
 }
 
 export const apiApp = new Hono<AppEnv>().basePath("/api/v1");
+
+apiApp.onError((err, c) => {
+  console.error("[api:error]", err instanceof Error ? err.name : "UnknownError");
+  return c.json({ error: "Terjadi kesalahan internal server" }, 500);
+});
 
 // 1. Health check
 apiApp.get("/health", (c) => {
@@ -690,7 +697,7 @@ apiApp.post("/weddings/migrate-guest", requireAuth, async (c) => {
 });
 
 // 6. Accept partner invite (atomic FOR UPDATE lock, max 2 members)
-apiApp.post("/invites/:code/accept", requireAuth, async (c) => {
+apiApp.post("/invites/:code/accept", inviteAcceptRateLimit, requireAuth, async (c) => {
   const code = c.req.param("code")?.trim();
   if (!code || code.length < 8 || code.length > 128) {
     return c.json({ error: "Kode undangan tidak valid" }, 400);
@@ -785,6 +792,18 @@ weddingRoutes.post("/invites", async (c) => {
   const weddingId = c.get("weddingId");
   const user = c.get("user");
   const db = getDb();
+
+  const [memberRow] = await db
+    .select({ total: count() })
+    .from(weddingMembers)
+    .where(eq(weddingMembers.weddingId, weddingId));
+
+  if (Number(memberRow?.total ?? 0) >= 2) {
+    return c.json(
+      { error: "Workspace sudah penuh (maksimal 2 pasangan)" },
+      409,
+    );
+  }
 
   const code = randomBytes(16).toString("base64url");
   const codeHash = sha256Hex(code);
@@ -1299,7 +1318,7 @@ weddingRoutes.patch("/concept", async (c) => {
 });
 
 // 13. Private R2 Uploads (presign PUT & GET)
-weddingRoutes.post("/uploads/presign", async (c) => {
+weddingRoutes.post("/uploads/presign", uploadPresignRateLimit, async (c) => {
   const parsed = await parseJsonBody(c, PresignUploadBodySchema);
   if (!parsed.ok) return parsed.response;
 
