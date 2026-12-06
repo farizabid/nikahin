@@ -18,6 +18,7 @@ import {
 import { MilestoneCelebration } from "@/components/features/home/MilestoneCelebration";
 import { QuickRecordModal } from "@/components/features/home/QuickRecordModal";
 import { CoupleInviteModal } from "@/components/features/home/CoupleInviteModal";
+import { SakuraSidePetals } from "@/components/features/home/SakuraSidePetals";
 import { AiConciergePanel } from "@/components/features/ai/AiConciergePanel";
 import { useGuestWorkspace } from "@/lib/guest-store";
 import { cn } from "@/lib/utils";
@@ -58,6 +59,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         }}
         aria-hidden="true"
       />
+
+      {/* Ambient Falling Sakura Petals (Pure GPU CSS, Left & Right margins across ALL app tabs) */}
+      <SakuraSidePetals />
 
       {/* Solid Fixed Top Bar — 100% opaque on Mobile & Desktop, hosts Desktop Nav so ZERO floating bottom bar overlaps content */}
       <header

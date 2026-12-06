@@ -15,7 +15,6 @@ import { useGuestWorkspace } from "@/lib/guest-store";
 import { THEME_PRESETS, getThemeMeta } from "@/lib/themes";
 import { cn, formatCompactIDR, formatIndoDate } from "@/lib/utils";
 import { TwinRingHalo } from "./TwinRingHalo";
-import { SakuraSidePetals } from "./SakuraSidePetals";
 import { AiConciergePanel } from "@/components/features/ai/AiConciergePanel";
 
 const STATUS_LABEL_MAP: Record<string, string> = {
@@ -131,9 +130,6 @@ export function HomeDashboard() {
 
   return (
     <div className="relative space-y-6 lg:space-y-7">
-      {/* Ambient Falling Sakura Petals — strictly LEFT & RIGHT outer edges only */}
-      <SakuraSidePetals />
-
       {/* 1. Full-Width Hero Melati-Gold Romantis (Matches Penpot V2-D & V2-M 1-to-1) */}
       <section className="relative overflow-hidden rounded-[28px] border border-brand-border-accent bg-white shadow-spatial sm:rounded-[32px]">
         <div
