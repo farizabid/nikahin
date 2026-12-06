@@ -12,14 +12,17 @@ import {
 } from "react";
 import {
   GuestWorkspaceSnapshotSchema,
+  BudgetCategorySchema,
   SavingEntrySchema,
   ExpenseSchema,
   VendorSummarySchema,
   VendorSurveyMediaSchema,
   ConceptStateSchema,
   OnboardingProfileSchema,
+  NonNegativeIdrAmountSchema,
   PositiveIdrAmountSchema,
   SafeHttpUrlSchema,
+  type BudgetCategory,
   type OnboardingProfile,
   type SavingEntry,
   type SavingSource,
@@ -41,11 +44,16 @@ import {
 } from "@repo/domain";
 import { authClient } from "./auth-client";
 import {
+  createRemoteBudgetCategory,
   createRemoteExpense,
   createRemoteSavingEntry,
   createRemoteVendor,
+  deleteRemoteBudgetCategory,
+  deleteRemoteExpense,
+  deleteRemoteSavingEntry,
   getMyWedding,
   migrateGuestWorkspace,
+  updateRemoteBudgetCategory,
   updateRemoteConcept,
   updateRemoteSavingGoal,
   updateRemoteVendor,
@@ -381,8 +389,19 @@ export interface GuestWorkspaceContextValue {
     crossedMilestone: MilestoneThreshold | null;
     error?: string;
   };
+  deleteSavingEntry: (entryId: string) => { ok: boolean; error?: string };
   updateSavingGoal: (amount: number) => { ok: boolean; error?: string };
+  addBudgetCategory: (input: {
+    name: string;
+    allocatedAmount: number;
+  }) => { ok: boolean; error?: string };
+  updateBudgetCategory: (
+    catId: string,
+    patch: { name?: string; allocatedAmount?: number },
+  ) => { ok: boolean; error?: string };
+  deleteBudgetCategory: (catId: string) => { ok: boolean; error?: string };
   addExpense: (input: AddExpenseInput) => { ok: boolean; error?: string };
+  deleteExpense: (expenseId: string) => { ok: boolean; error?: string };
   addVendor: (input: AddVendorInput) => { ok: boolean; error?: string };
   updateVendorStatus: (vendorId: string, status: VendorStatus) => void;
   updateVendorMedia: (
@@ -800,6 +819,202 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const deleteSavingEntry = useCallback(
+    (entryId: string): { ok: boolean; error?: string } => {
+      if (!entryId) return { ok: false, error: "ID setoran tidak valid." };
+      setSnapshot((prev) => ({
+        ...prev,
+        savingEntries: prev.savingEntries.filter((e) => e.id !== entryId),
+      }));
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(entryId)
+      ) {
+        void deleteRemoteSavingEntry(weddingIdRef.current, entryId).catch(() => {
+          // Non-blocking sync
+        });
+      }
+      return { ok: true };
+    },
+    [],
+  );
+
+  const addBudgetCategory = useCallback(
+    (input: {
+      name: string;
+      allocatedAmount: number;
+    }): { ok: boolean; error?: string } => {
+      const localId = createLocalId("cat");
+      const candidate: BudgetCategory = {
+        id: localId,
+        name: input.name.trim(),
+        allocatedAmount: Math.max(0, Math.round(input.allocatedAmount)),
+      };
+      const validated = BudgetCategorySchema.safeParse(candidate);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error:
+            validated.error.issues[0]?.message ?? "Kategori budget tidak valid",
+        };
+      }
+      const duplicate = snapshotRef.current.budgetCategories.some(
+        (c) => c.name.toLowerCase() === validated.data.name.toLowerCase(),
+      );
+      if (duplicate) {
+        return { ok: false, error: "Nama kategori budget sudah ada." };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        budgetCategories: [...prev.budgetCategories, validated.data],
+      }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void createRemoteBudgetCategory(weddingIdRef.current, {
+          name: validated.data.name,
+          allocatedAmount: validated.data.allocatedAmount,
+        })
+          .then((res) => {
+            const serverId = res.category?.id ?? res.id;
+            if (serverId && serverId !== localId) {
+              setSnapshot((prev) => ({
+                ...prev,
+                budgetCategories: prev.budgetCategories.map((c) =>
+                  c.id === localId ? { ...c, id: serverId } : c,
+                ),
+                expenses: prev.expenses.map((e) =>
+                  e.categoryId === localId ? { ...e, categoryId: serverId } : e,
+                ),
+              }));
+            }
+          })
+          .catch(() => {
+            // Keep optimistic state
+          });
+      }
+
+      return { ok: true };
+    },
+    [],
+  );
+
+  const updateBudgetCategory = useCallback(
+    (
+      catId: string,
+      patch: { name?: string; allocatedAmount?: number },
+    ): { ok: boolean; error?: string } => {
+      const existing = snapshotRef.current.budgetCategories.find(
+        (c) => c.id === catId,
+      );
+      if (!existing) {
+        return { ok: false, error: "Kategori budget tidak ditemukan." };
+      }
+
+      const nextName =
+        patch.name !== undefined ? patch.name.trim() : existing.name;
+      const nextAllocated =
+        patch.allocatedAmount !== undefined
+          ? Math.round(patch.allocatedAmount)
+          : existing.allocatedAmount;
+
+      if (!nextName) {
+        return { ok: false, error: "Nama kategori tidak boleh kosong." };
+      }
+      const parsedAmount = NonNegativeIdrAmountSchema.safeParse(nextAllocated);
+      if (!parsedAmount.success) {
+        return {
+          ok: false,
+          error:
+            parsedAmount.error.issues[0]?.message ??
+            "Target dana harus bilangan bulat >= Rp 0.",
+        };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        budgetCategories: prev.budgetCategories.map((c) =>
+          c.id === catId
+            ? { ...c, name: nextName, allocatedAmount: parsedAmount.data }
+            : c,
+        ),
+      }));
+
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(catId)
+      ) {
+        void updateRemoteBudgetCategory(weddingIdRef.current, catId, {
+          name: nextName,
+          allocatedAmount: parsedAmount.data,
+        }).catch(() => {
+          // Keep optimistic state
+        });
+      }
+
+      return { ok: true };
+    },
+    [],
+  );
+
+  const deleteBudgetCategory = useCallback(
+    (catId: string): { ok: boolean; error?: string } => {
+      const hasExpenses = snapshotRef.current.expenses.some(
+        (e) => e.categoryId === catId,
+      );
+      if (hasExpenses) {
+        return {
+          ok: false,
+          error:
+            "Kategori masih memiliki pengeluaran terkait. Hapus atau pindahkan pengeluarannya dulu.",
+        };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        budgetCategories: prev.budgetCategories.filter((c) => c.id !== catId),
+      }));
+
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(catId)
+      ) {
+        void deleteRemoteBudgetCategory(weddingIdRef.current, catId).catch(
+          () => {
+            // Non-blocking sync
+          },
+        );
+      }
+
+      return { ok: true };
+    },
+    [],
+  );
+
+  const deleteExpense = useCallback(
+    (expenseId: string): { ok: boolean; error?: string } => {
+      if (!expenseId) return { ok: false, error: "ID pengeluaran tidak valid." };
+      setSnapshot((prev) => ({
+        ...prev,
+        expenses: prev.expenses.filter((e) => e.id !== expenseId),
+      }));
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(expenseId)
+      ) {
+        void deleteRemoteExpense(weddingIdRef.current, expenseId).catch(() => {
+          // Non-blocking sync
+        });
+      }
+      return { ok: true };
+    },
+    [],
+  );
+
   const addVendor = useCallback(
     (input: AddVendorInput): { ok: boolean; error?: string } => {
       const localId = createLocalId("ven");
@@ -1140,8 +1355,13 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       dismissMilestone,
       updateProfile,
       addSavingEntry,
+      deleteSavingEntry,
       updateSavingGoal,
+      addBudgetCategory,
+      updateBudgetCategory,
+      deleteBudgetCategory,
       addExpense,
+      deleteExpense,
       addVendor,
       updateVendorStatus,
       updateVendorMedia,
@@ -1166,8 +1386,13 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       dismissMilestone,
       updateProfile,
       addSavingEntry,
+      deleteSavingEntry,
       updateSavingGoal,
+      addBudgetCategory,
+      updateBudgetCategory,
+      deleteBudgetCategory,
       addExpense,
+      deleteExpense,
       addVendor,
       updateVendorStatus,
       updateVendorMedia,

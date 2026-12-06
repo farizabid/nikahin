@@ -1,73 +1,142 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
-import { Calendar, Plus, Receipt, Wallet } from "lucide-react";
-import type { PaymentType } from "@repo/validation";
-import { useGuestWorkspace } from "@/lib/guest-store";
 import {
-  cn,
-  formatCompactIDR,
-  formatIDR,
-  formatIndoDate,
-  parseMoneyInput,
-  todayIsoDate,
-} from "@/lib/utils";
-
-const PAYMENT_BADGE: Record<PaymentType, string> = {
-  dp: "DP",
-  termin: "Termin",
-  lunas: "Lunas",
-  harian: "Harian",
-};
+  ArrowRight,
+  Check,
+  PencilLine,
+  Plus,
+  RefreshCw,
+  Trash2,
+  Wallet,
+  X,
+} from "lucide-react";
+import { useGuestWorkspace } from "@/lib/guest-store";
+import { cn, formatCompactIDR, formatIDR, parseMoneyInput } from "@/lib/utils";
 
 export default function BudgetPage() {
-  const { snapshot, budgetSummary, addExpense } = useGuestWorkspace();
+  const {
+    snapshot,
+    budgetSummary,
+    savingsSummary,
+    addBudgetCategory,
+    updateBudgetCategory,
+    deleteBudgetCategory,
+    updateSavingGoal,
+  } = useGuestWorkspace();
 
-  const [selectedCategoryFilter, setSelectedCategoryFilter] =
-    useState<string>("all");
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [title, setTitle] = useState("");
-  const [categoryId, setCategoryId] = useState(
-    snapshot.budgetCategories[0]?.id ?? "cat_venue",
-  );
-  const [amountRaw, setAmountRaw] = useState("10.000.000");
-  const [paymentType, setPaymentType] = useState<PaymentType>("dp");
-  const [expenseDate, setExpenseDate] = useState(todayIsoDate());
-  const [note, setNote] = useState("");
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [showAddCategory, setShowAddCategory] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newAmountRaw, setNewAmountRaw] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editAmountRaw, setEditAmountRaw] = useState("");
+  const [feedback, setFeedback] = useState<{
+    tone: "ok" | "error";
+    text: string;
+  } | null>(null);
 
-  const categoryNameById = new Map(
-    snapshot.budgetCategories.map((c) => [c.id, c.name]),
-  );
+  const expenseCountByCat = new Map<string, number>();
+  for (const exp of snapshot.expenses) {
+    expenseCountByCat.set(
+      exp.categoryId,
+      (expenseCountByCat.get(exp.categoryId) ?? 0) + 1,
+    );
+  }
 
-  const filteredExpenses =
-    selectedCategoryFilter === "all"
-      ? snapshot.expenses
-      : snapshot.expenses.filter(
-          (exp) => exp.categoryId === selectedCategoryFilter,
-        );
+  const startEdit = (catId: string, name: string, allocatedAmount: number) => {
+    setEditingId(catId);
+    setEditName(name);
+    setEditAmountRaw(
+      allocatedAmount > 0 ? allocatedAmount.toLocaleString("id-ID") : "",
+    );
+    setFeedback(null);
+  };
 
-  const handleSubmitExpense = (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const amount = parseMoneyInput(amountRaw);
-    const res = addExpense({
-      categoryId,
-      title: title.trim() || "Pembayaran vendor pernikahan",
-      amount,
-      paymentType,
-      expenseDate,
-      note: note.trim(),
+  const handleSaveEdit = (catId: string) => {
+    const amount = editAmountRaw.trim() ? parseMoneyInput(editAmountRaw) : 0;
+    const res = updateBudgetCategory(catId, {
+      name: editName.trim(),
+      allocatedAmount: amount,
     });
     if (!res.ok) {
-      setFeedback(res.error ?? "Gagal mencatat pengeluaran.");
+      setFeedback({
+        tone: "error",
+        text: res.error ?? "Gagal memperbarui target dana kategori.",
+      });
       return;
     }
-    setTitle("");
-    setNote("");
-    setShowAddForm(false);
-    setFeedback("Pengeluaran berhasil dicatat ke pos budget.");
+    setEditingId(null);
+    setFeedback({
+      tone: "ok",
+      text: `Target dana kategori "${editName.trim()}" disimpan (${formatIDR(amount)}).`,
+    });
   };
+
+  const handleAddCategory = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const amount = newAmountRaw.trim() ? parseMoneyInput(newAmountRaw) : 0;
+    const res = addBudgetCategory({
+      name: newName.trim(),
+      allocatedAmount: amount,
+    });
+    if (!res.ok) {
+      setFeedback({
+        tone: "error",
+        text: res.error ?? "Gagal menambah kategori budget.",
+      });
+      return;
+    }
+    setFeedback({
+      tone: "ok",
+      text: `Kategori "${newName.trim()}" ditambahkan dengan target ${formatIDR(amount)}.`,
+    });
+    setNewName("");
+    setNewAmountRaw("");
+    setShowAddCategory(false);
+  };
+
+  const handleDeleteCategory = (catId: string, name: string) => {
+    const res = deleteBudgetCategory(catId);
+    if (!res.ok) {
+      setFeedback({
+        tone: "error",
+        text: res.error ?? "Kategori tidak dapat dihapus.",
+      });
+      return;
+    }
+    if (editingId === catId) setEditingId(null);
+    setFeedback({
+      tone: "ok",
+      text: `Kategori "${name}" berhasil dihapus.`,
+    });
+  };
+
+  const handleSyncSavingGoal = () => {
+    if (budgetSummary.totalAllocated <= 0) {
+      setFeedback({
+        tone: "error",
+        text: "Isi target dana minimal satu kategori terlebih dahulu.",
+      });
+      return;
+    }
+    const res = updateSavingGoal(budgetSummary.totalAllocated);
+    if (!res.ok) {
+      setFeedback({
+        tone: "error",
+        text: res.error ?? "Gagal menyamakan target tabungan.",
+      });
+      return;
+    }
+    setFeedback({
+      tone: "ok",
+      text: `Target tabungan disamakan dengan total budget (${formatIDR(budgetSummary.totalAllocated)}).`,
+    });
+  };
+
+  const gapToBudget = budgetSummary.totalAllocated - savingsSummary.totalSaved;
 
   return (
     <div className="space-y-7">
@@ -75,156 +144,112 @@ export default function BudgetPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-accent-dark">
-            Pilar 2 · Budget &amp; Pengeluaran
+            Perencanaan Dana · Pagu Per Kategori Vendor
           </p>
           <h1 className="mt-1 font-serif text-3xl font-semibold text-brand-primary sm:text-5xl">
-            Alokasi &amp; Realisasi
+            Budget Pernikahan
           </h1>
+          <p className="mt-1.5 text-sm text-ink-secondary">
+            Atur target dana maksimal untuk tiap kategori vendor. Pencatatan
+            transaksi realisasi ada di menu{" "}
+            <Link
+              href="/pengeluaran"
+              className="font-semibold text-brand-primary underline decoration-brand-accent underline-offset-4 hover:text-brand-accent-dark"
+            >
+              Pengeluaran
+            </Link>
+            .
+          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowAddForm((prev) => !prev)}
-          className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-brand-primary px-6 text-sm font-semibold text-white shadow-spatial-soft transition-transform hover:-translate-y-0.5 hover:bg-brand-primary-soft"
-        >
-          <Plus className="h-4 w-4 text-brand-accent-light" />
-          <span>Catat Pengeluaran</span>
-        </button>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/pengeluaran"
+            className="inline-flex min-h-[46px] items-center gap-2 rounded-full border border-brand-primary/15 bg-white px-5 text-sm font-semibold text-brand-primary shadow-sm transition-colors hover:border-brand-accent hover:bg-brand-accent-tint"
+          >
+            <span>Lihat Pengeluaran</span>
+            <ArrowRight className="h-4 w-4 text-brand-accent-dark" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowAddCategory((prev) => !prev)}
+            className="inline-flex min-h-[46px] items-center gap-2 rounded-full bg-brand-primary px-6 text-sm font-semibold text-white shadow-spatial-soft transition-transform hover:-translate-y-0.5 hover:bg-brand-primary-soft"
+          >
+            <Plus className="h-4 w-4 text-brand-accent-light" />
+            <span>Tambah Kategori</span>
+          </button>
+        </div>
       </div>
 
       {feedback && (
-        <div className="flex items-center justify-between rounded-2xl border border-brand-border-accent bg-brand-accent-tint/90 px-4 py-3 text-sm font-medium text-brand-primary">
-          <span>{feedback}</span>
+        <div
+          role="status"
+          className={cn(
+            "flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-sm font-medium",
+            feedback.tone === "error"
+              ? "border-semantic-danger/30 bg-semantic-danger/10 text-semantic-danger"
+              : "border-brand-border-accent bg-brand-accent-tint/90 text-brand-primary",
+          )}
+        >
+          <span>{feedback.text}</span>
           <button
             type="button"
             onClick={() => setFeedback(null)}
-            className="text-xs font-semibold text-brand-accent-dark underline"
+            className="shrink-0 text-xs font-semibold underline"
           >
             Tutup
           </button>
         </div>
       )}
 
-      {/* Add Expense Card */}
-      {showAddForm && (
+      {/* Add Category Form */}
+      {showAddCategory && (
         <motion.form
-          initial={{ opacity: 0, y: -10 }}
+          initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          onSubmit={handleSubmitExpense}
+          onSubmit={handleAddCategory}
           className="spatial-surface rounded-[28px] border border-brand-accent/35 p-6"
         >
           <h2 className="font-serif text-2xl font-semibold text-brand-primary">
-            Catat Pengeluaran Baru
+            Tambah Kategori Vendor Baru
           </h2>
-          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label
-                htmlFor="exp-title"
+                htmlFor="new-cat-name"
                 className="mb-1.5 block text-xs font-semibold text-brand-primary"
               >
-                Judul Pengeluaran
+                Nama Kategori Vendor
               </label>
               <input
-                id="exp-title"
+                id="new-cat-name"
                 type="text"
                 required
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="Mis. Termin 1 Katering"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Mis. Cincin & Seserahan, WO, Hiburan"
                 className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
               />
             </div>
 
             <div>
               <label
-                htmlFor="exp-amount"
+                htmlFor="new-cat-amount"
                 className="mb-1.5 block text-xs font-semibold text-brand-primary"
               >
-                Nominal (Rp)
+                Target Dana (Rp)
               </label>
               <input
-                id="exp-amount"
+                id="new-cat-amount"
                 type="text"
                 inputMode="numeric"
-                value={amountRaw}
+                value={newAmountRaw}
                 onChange={(e) => {
                   const num = parseMoneyInput(e.target.value);
-                  setAmountRaw(num > 0 ? num.toLocaleString("id-ID") : "");
+                  setNewAmountRaw(num > 0 ? num.toLocaleString("id-ID") : "");
                 }}
+                placeholder="Mis. 15.000.000"
                 className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm font-semibold text-brand-primary tabular-nums focus:border-brand-accent focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="exp-cat"
-                className="mb-1.5 block text-xs font-semibold text-brand-primary"
-              >
-                Pos Budget
-              </label>
-              <select
-                id="exp-cat"
-                value={categoryId}
-                onChange={(e) => setCategoryId(e.target.value)}
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
-              >
-                {snapshot.budgetCategories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="exp-type"
-                className="mb-1.5 block text-xs font-semibold text-brand-primary"
-              >
-                Jenis Pembayaran
-              </label>
-              <select
-                id="exp-type"
-                value={paymentType}
-                onChange={(e) => setPaymentType(e.target.value as PaymentType)}
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
-              >
-                <option value="dp">DP / Uang Muka</option>
-                <option value="termin">Termin</option>
-                <option value="lunas">Lunas</option>
-                <option value="harian">Harian</option>
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="exp-date"
-                className="mb-1.5 block text-xs font-semibold text-brand-primary"
-              >
-                Tanggal
-              </label>
-              <input
-                id="exp-date"
-                type="date"
-                value={expenseDate}
-                onChange={(e) => setExpenseDate(e.target.value)}
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="exp-note"
-                className="mb-1.5 block text-xs font-semibold text-brand-primary"
-              >
-                Catatan
-              </label>
-              <input
-                id="exp-note"
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Opsional"
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
               />
             </div>
           </div>
@@ -232,7 +257,7 @@ export default function BudgetPage() {
           <div className="mt-5 flex flex-wrap justify-end gap-2">
             <button
               type="button"
-              onClick={() => setShowAddForm(false)}
+              onClick={() => setShowAddCategory(false)}
               className="min-h-[44px] rounded-full px-5 text-sm font-medium text-ink-secondary hover:bg-brand-tint"
             >
               Batal
@@ -241,7 +266,7 @@ export default function BudgetPage() {
               type="submit"
               className="min-h-[44px] rounded-full bg-brand-primary px-6 text-sm font-semibold text-white hover:bg-brand-primary-soft"
             >
-              Simpan Pengeluaran
+              Simpan Kategori
             </button>
           </div>
         </motion.form>
@@ -251,170 +276,249 @@ export default function BudgetPage() {
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="spatial-surface rounded-[26px] p-5">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            Total Pagu Budget
+            Total Target Budget ({snapshot.budgetCategories.length} Kategori)
           </p>
           <p className="mt-2 font-serif text-3xl font-semibold text-brand-primary tabular-nums">
             {formatIDR(budgetSummary.totalAllocated)}
           </p>
+          {budgetSummary.totalAllocated > 0 &&
+            budgetSummary.totalAllocated !== savingsSummary.goalAmount && (
+              <button
+                type="button"
+                onClick={handleSyncSavingGoal}
+                className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-brand-accent-tint px-3.5 text-xs font-semibold text-brand-accent-dark transition-colors hover:bg-brand-accent/25"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Samakan Target Tabungan</span>
+              </button>
+            )}
         </div>
+
         <div className="spatial-surface rounded-[26px] p-5">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            Realisasi Terpakai ({budgetSummary.spentPercent}%)
+            Tabungan Terkumpul
           </p>
           <p className="mt-2 font-serif text-3xl font-semibold text-brand-accent-dark tabular-nums">
-            {formatIDR(budgetSummary.totalSpent)}
+            {formatIDR(savingsSummary.totalSaved)}
+          </p>
+          <p className="mt-1.5 text-xs text-ink-secondary tabular-nums">
+            Target Tabungan: {formatCompactIDR(savingsSummary.goalAmount)}
           </p>
         </div>
+
         <div className="spatial-surface rounded-[26px] p-5">
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
-            {budgetSummary.isOverbudget ? "Melebihi Pagu" : "Sisa Pagu Aman"}
+            {gapToBudget > 0 ? "Kekurangan Dana vs Budget" : "Dana Siap vs Budget"}
           </p>
           <p
             className={cn(
               "mt-2 font-serif text-3xl font-semibold tabular-nums",
-              budgetSummary.isOverbudget
-                ? "text-semantic-danger"
-                : "text-semantic-ok",
+              gapToBudget > 0 ? "text-brand-primary" : "text-semantic-ok",
             )}
           >
-            {formatIDR(budgetSummary.totalRemaining)}
+            {formatIDR(Math.abs(gapToBudget))}
+          </p>
+          <p className="mt-1.5 text-xs text-ink-secondary tabular-nums">
+            Realisasi keluar: {formatCompactIDR(budgetSummary.totalSpent)} (
+            {budgetSummary.spentPercent}%)
           </p>
         </div>
       </section>
 
-      {/* Category Progress Bars (Borderless) */}
+      {/* Per-Category Target Allocation Editor */}
       <section className="spatial-surface rounded-[30px] p-6 sm:p-8">
-        <div className="flex items-center gap-2.5">
-          <Wallet className="h-5 w-5 text-brand-accent-dark" />
-          <h2 className="font-serif text-2xl font-semibold text-brand-primary">
-            Pagu Per Pos Kategori
-          </h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Wallet className="h-5 w-5 text-brand-accent-dark" />
+            <div>
+              <h2 className="font-serif text-2xl font-semibold text-brand-primary">
+                Target Dana Per Kategori Vendor
+              </h2>
+              <p className="text-xs text-ink-secondary">
+                Klik tombol ubah di setiap kategori untuk menentukan pagu
+                maksimalnya.
+              </p>
+            </div>
+          </div>
         </div>
 
-        <div className="mt-6 grid grid-cols-1 gap-5 md:grid-cols-2">
+        <div className="mt-6 grid grid-cols-1 gap-4 md:grid-cols-2">
           {budgetSummary.categories.map((cat) => {
-            const pct = Math.min(100, cat.spentPercent);
+            const isEditing = editingId === cat.id;
+            const sharePct =
+              budgetSummary.totalAllocated > 0
+                ? Math.round(
+                    (cat.allocatedAmount / budgetSummary.totalAllocated) * 100,
+                  )
+                : 0;
+            const spentPct = Math.min(100, cat.spentPercent);
+            const expenseCount = expenseCountByCat.get(cat.id) ?? 0;
             const tone = cat.isOverbudget
               ? "bg-semantic-danger"
               : cat.spentPercent >= 80
                 ? "bg-semantic-warn"
                 : "bg-brand-primary";
+
             return (
               <div
                 key={cat.id}
-                className="rounded-2xl bg-brand-tint/55 p-4 transition-colors hover:bg-brand-tint/85"
+                className={cn(
+                  "rounded-2xl border p-4 transition-colors",
+                  isEditing
+                    ? "border-brand-accent bg-white shadow-sm"
+                    : "border-brand-primary/10 bg-brand-tint/45 hover:bg-brand-tint/75",
+                )}
               >
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-sm font-semibold text-brand-primary">
-                    {cat.name}
-                  </span>
-                  <span
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums",
-                      cat.isOverbudget
-                        ? "bg-semantic-danger/12 text-semantic-danger"
-                        : cat.spentPercent >= 80
-                          ? "bg-semantic-warn/15 text-semantic-warn"
-                          : "bg-semantic-ok/12 text-semantic-ok",
-                    )}
+                {isEditing ? (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      handleSaveEdit(cat.id);
+                    }}
+                    className="space-y-3"
                   >
-                    {cat.spentPercent}%
-                  </span>
-                </div>
-                <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-brand-primary/10">
-                  <div
-                    className={cn("h-full rounded-full transition-all", tone)}
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <div className="mt-2 flex items-center justify-between text-xs text-ink-secondary tabular-nums">
-                  <span>Terpakai {formatCompactIDR(cat.spentAmount)}</span>
-                  <span>Pagu {formatCompactIDR(cat.allocatedAmount)}</span>
-                </div>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label
+                          htmlFor={`edit-name-${cat.id}`}
+                          className="mb-1 block text-[11px] font-semibold text-brand-primary"
+                        >
+                          Nama Kategori
+                        </label>
+                        <input
+                          id={`edit-name-${cat.id}`}
+                          type="text"
+                          required
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          className="min-h-[44px] w-full rounded-xl border border-brand-primary/15 bg-white px-3 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label
+                          htmlFor={`edit-amt-${cat.id}`}
+                          className="mb-1 block text-[11px] font-semibold text-brand-primary"
+                        >
+                          Target Dana (Rp)
+                        </label>
+                        <input
+                          id={`edit-amt-${cat.id}`}
+                          type="text"
+                          inputMode="numeric"
+                          autoFocus
+                          value={editAmountRaw}
+                          onChange={(e) => {
+                            const num = parseMoneyInput(e.target.value);
+                            setEditAmountRaw(
+                              num > 0 ? num.toLocaleString("id-ID") : "",
+                            );
+                          }}
+                          placeholder="0"
+                          className="min-h-[44px] w-full rounded-xl border border-brand-primary/15 bg-white px-3 text-sm font-semibold text-brand-primary tabular-nums focus:border-brand-accent focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setEditingId(null)}
+                        className="inline-flex min-h-[40px] items-center gap-1 rounded-full px-3.5 text-xs font-semibold text-ink-secondary hover:bg-brand-tint"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                        <span>Batal</span>
+                      </button>
+                      <button
+                        type="submit"
+                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-brand-primary px-4 text-xs font-semibold text-white hover:bg-brand-primary-soft"
+                      >
+                        <Check className="h-3.5 w-3.5 text-brand-accent-light" />
+                        <span>Simpan Target</span>
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="truncate text-base font-semibold text-brand-primary">
+                          {cat.name}
+                        </h3>
+                        <p className="mt-0.5 text-xs text-ink-secondary tabular-nums">
+                          Target:{" "}
+                          <strong className="font-bold text-brand-primary">
+                            {formatIDR(cat.allocatedAmount)}
+                          </strong>{" "}
+                          {budgetSummary.totalAllocated > 0 && (
+                            <span className="text-ink-muted">
+                              ({sharePct}% dari total)
+                            </span>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            startEdit(cat.id, cat.name, cat.allocatedAmount)
+                          }
+                          aria-label={`Atur target dana ${cat.name}`}
+                          className="inline-flex min-h-[40px] items-center gap-1 rounded-full border border-brand-primary/15 bg-white px-3 text-xs font-semibold text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-accent-tint"
+                        >
+                          <PencilLine className="h-3.5 w-3.5 text-brand-accent-dark" />
+                          <span>Atur</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(cat.id, cat.name)}
+                          disabled={expenseCount > 0}
+                          title={
+                            expenseCount > 0
+                              ? `Dipakai oleh ${expenseCount} pengeluaran`
+                              : `Hapus kategori ${cat.name}`
+                          }
+                          aria-label={`Hapus kategori ${cat.name}`}
+                          className="flex h-10 w-10 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-semantic-danger/10 hover:text-semantic-danger disabled:cursor-not-allowed disabled:opacity-35"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-brand-primary/10">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-all",
+                          tone,
+                        )}
+                        style={{ width: `${spentPct}%` }}
+                      />
+                    </div>
+
+                    <div className="mt-2 flex items-center justify-between text-xs text-ink-secondary tabular-nums">
+                      <span>
+                        Terpakai {formatCompactIDR(cat.spentAmount)} (
+                        {cat.spentPercent}%)
+                      </span>
+                      <span
+                        className={cn(
+                          "font-semibold",
+                          cat.isOverbudget
+                            ? "text-semantic-danger"
+                            : "text-semantic-ok",
+                        )}
+                      >
+                        {cat.isOverbudget
+                          ? `Lebih ${formatCompactIDR(Math.abs(cat.remainingAmount))}`
+                          : `Sisa ${formatCompactIDR(cat.remainingAmount)}`}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
             );
           })}
-        </div>
-      </section>
-
-      {/* Expense List */}
-      <section className="spatial-surface rounded-[30px] p-6 sm:p-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-serif text-2xl font-semibold text-brand-primary">
-            Riwayat Pengeluaran
-          </h2>
-
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedCategoryFilter("all")}
-              className={cn(
-                "min-h-[38px] rounded-full px-3.5 text-xs font-semibold transition-colors",
-                selectedCategoryFilter === "all"
-                  ? "bg-brand-primary text-white"
-                  : "bg-brand-tint text-ink-secondary hover:text-brand-primary",
-              )}
-            >
-              Semua
-            </button>
-            {snapshot.budgetCategories.map((cat) => (
-              <button
-                key={cat.id}
-                type="button"
-                onClick={() => setSelectedCategoryFilter(cat.id)}
-                className={cn(
-                  "min-h-[38px] rounded-full px-3.5 text-xs font-semibold transition-colors",
-                  selectedCategoryFilter === cat.id
-                    ? "bg-brand-primary text-white"
-                    : "bg-brand-tint text-ink-secondary hover:text-brand-primary",
-                )}
-              >
-                {cat.name}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="mt-5 divide-y divide-brand-primary/[0.07]">
-          {filteredExpenses.length === 0 ? (
-            <p className="py-8 text-center text-sm text-ink-secondary">
-              Belum ada pengeluaran di pos kategori ini.
-            </p>
-          ) : (
-            filteredExpenses.map((exp) => (
-              <div
-                key={exp.id}
-                className="flex flex-wrap items-center justify-between gap-3 py-4"
-              >
-                <div className="flex items-center gap-3.5">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-brand-tint text-brand-primary">
-                    <Receipt className="h-5 w-5" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-semibold text-ink-primary">
-                      {exp.title}
-                    </p>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
-                      <span className="rounded-full bg-brand-accent-tint px-2.5 py-0.5 font-semibold text-brand-accent-dark">
-                        {PAYMENT_BADGE[exp.paymentType]}
-                      </span>
-                      <span>
-                        {categoryNameById.get(exp.categoryId) ?? "Lainnya"}
-                      </span>
-                      <span className="inline-flex items-center gap-1">
-                        <Calendar className="h-3 w-3" />
-                        {formatIndoDate(exp.expenseDate)}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <span className="text-base font-bold text-brand-primary tabular-nums">
-                  -{formatIDR(exp.amount)}
-                </span>
-              </div>
-            ))
-          )}
         </div>
       </section>
     </div>

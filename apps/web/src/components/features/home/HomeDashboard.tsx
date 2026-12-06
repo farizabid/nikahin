@@ -233,7 +233,7 @@ export function HomeDashboard() {
                   </h2>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Link
                     href="/tabungan"
                     className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-brand-tint px-3.5 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint"
@@ -246,6 +246,13 @@ export function HomeDashboard() {
                     className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-brand-tint px-3.5 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint"
                   >
                     <span>Budget</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                  </Link>
+                  <Link
+                    href="/pengeluaran"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-brand-tint px-3.5 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint"
+                  >
+                    <span>Pengeluaran</span>
                     <ArrowUpRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>

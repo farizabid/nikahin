@@ -10,6 +10,7 @@ import {
   Palette,
   PiggyBank,
   Plus,
+  Receipt,
   Sparkles,
   Users,
   Wallet,
@@ -27,8 +28,21 @@ const NAV_ITEMS = [
   { href: "/home", label: "Beranda", icon: Home },
   { href: "/tabungan", label: "Tabungan", icon: PiggyBank },
   { href: "/budget", label: "Budget", icon: Wallet },
+  { href: "/pengeluaran", label: "Pengeluaran", shortLabel: "Keluar", icon: Receipt },
   { href: "/vendor", label: "Vendor", icon: Building2 },
   { href: "/konsep", label: "Konsep", icon: Palette },
+] as const;
+
+const MOBILE_PRIMARY_NAV = [
+  NAV_ITEMS[0], // Beranda
+  NAV_ITEMS[1], // Tabungan
+  NAV_ITEMS[2], // Budget
+  NAV_ITEMS[3], // Pengeluaran (Keluar)
+] as const;
+
+const MOBILE_SECONDARY_NAV = [
+  NAV_ITEMS[4], // Vendor
+  NAV_ITEMS[5], // Konsep
 ] as const;
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -98,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* Center (Desktop md+): Clean Horizontal Pill Navigation — ZERO bottom overlap on cards! */}
           <nav
             aria-label="Navigasi utama Nikahin"
-            className="hidden items-center gap-1 rounded-full border border-brand-primary/10 bg-white/95 p-1 shadow-sm md:flex"
+            className="hidden items-center gap-0.5 rounded-full border border-brand-primary/10 bg-white/95 p-1 shadow-sm md:flex lg:gap-1"
           >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
@@ -109,13 +123,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   key={item.href}
                   href={item.href}
                   className={cn(
-                    "relative flex min-h-[40px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold transition-colors lg:px-4 lg:text-sm",
+                    "relative flex min-h-[40px] items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-colors lg:px-3.5 lg:text-[13px]",
                     active
                       ? "bg-brand-primary text-white shadow-sm"
                       : "text-ink-secondary hover:bg-brand-tint hover:text-brand-primary",
                   )}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <Icon className="h-3.5 w-3.5 shrink-0 lg:h-4 lg:w-4" />
                   <span>{item.label}</span>
                 </Link>
               );
@@ -173,6 +187,29 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Canvas — generous top clearance (80px+) & mobile bottom bar clearance (116px) so content NEVER collides with bars */}
       <main className="relative z-10 mx-auto max-w-[1380px] px-4 pb-28 pt-20 sm:px-6 sm:pt-24 md:pb-14 lg:px-10">
+        {/* Mobile Quick Sub-Menu Strip (non-sticky, scrolls naturally) so Vendor & Konsep are always 1 tap away */}
+        <div className="mb-4 flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
+          {MOBILE_SECONDARY_NAV.map((item) => {
+            const Icon = item.icon;
+            const active =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={cn(
+                  "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors",
+                  active
+                    ? "border-brand-primary bg-brand-primary text-white"
+                    : "border-brand-primary/15 bg-white text-brand-primary",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </div>
         {children}
       </main>
 
@@ -188,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         }}
       >
         <div className="mx-auto grid max-w-[460px] grid-cols-5 items-center px-2 py-1.5">
-          {NAV_ITEMS.slice(0, 2).map((item) => {
+          {MOBILE_PRIMARY_NAV.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const active =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -221,10 +258,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </div>
 
-          {NAV_ITEMS.slice(2, 4).map((item) => {
+          {MOBILE_PRIMARY_NAV.slice(2, 4).map((item) => {
             const Icon = item.icon;
             const active =
               pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const mobileLabel = "shortLabel" in item ? item.shortLabel : item.label;
             return (
               <Link
                 key={item.href}
@@ -237,7 +275,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="max-w-full truncate">{item.label}</span>
+                <span className="max-w-full truncate">{mobileLabel}</span>
               </Link>
             );
           })}
