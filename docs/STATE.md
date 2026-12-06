@@ -6,7 +6,7 @@
 
 ## 1. Status Terkini (Per 2026-12-06)
 - **Nama Brand Final (Terkunci):** **Nikah*in*** · **Tagline:** *Nikahin tanpa ribet*
-- **Fase Aktif:** **Tahap 3 Docker Live + Security Hardening SELESAI & TERVERIFIKASI** (`dbConfigured: true`, `r2Configured: true`, 36/36 live E2E + dynamic security pass) → Tinggal isi `GEMINI_API_KEY` (dan opsional `GOOGLE_CLIENT_ID`/`SECRET`) di `.env` untuk verifikasi live AI + Google 1-Klik lalu geser Notion `ST-01`–`ST-10` ke `Done` & deploy Vercel.
+- **Fase Aktif:** **Tahap 3 Docker Live + Real Gemini AI (`gemini-3.5-flash-lite`) + Security Hardening SELESAI & TERVERIFIKASI** (`dbConfigured: true`, `r2Configured: true`, `geminiConfigured: true`) → Siap uji langsung dari browser/HP lalu geser Notion `ST-01`–`ST-10` ke `Done` & deploy Vercel.
 - **Desain & UX Terkunci (Sudah Dipoles & Lolos Uji HP/Web):**
   - Intro tanpa crop cincin tangan cowo (`/`), `/start` (`/mulai` redirect `307`) dengan ilustrasi anime pengantin Indonesia serong altar (144 KB terkompresi) & framing 3-kolom terbuka tengah, navigasi top-bar solid di Desktop + flush bottom-bar solid di Mobile (0 overlap, RGB CSS tokens anti-transparan), kelopak sakura GPU CSS di tepi kiri-kanan seluruh tab (`AppShell.tsx`), serta upload/gallery/HTML5 video player untuk Foto & Video Survey Vendor (`<= 25 MB`).
 - **Infrastruktur Lokal & Security Hardening (Terverifikasi):**

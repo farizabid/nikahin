@@ -239,7 +239,7 @@ export async function generateWeddingAiReply(params: {
 
   try {
     const ai = new GoogleGenAI({ apiKey });
-    const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+    const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
 
     const contents = [
       ...(params.history ?? []).slice(-10).map((item) => ({
@@ -280,7 +280,8 @@ export async function generateWeddingAiReply(params: {
       reply,
       draft,
     };
-  } catch {
+  } catch (err) {
+    console.error("[ai:gemini]", err instanceof Error ? err.name : "UnknownError");
     return {
       mode: "error",
       reply: "Maaf, Asisten AI sedang mengalami kendala koneksi. Coba lagi sebentar ya.",

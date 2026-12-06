@@ -377,7 +377,7 @@ export function AiConciergePanel({
           {activeEngine === "gemini" && (
             <span className="inline-flex items-center gap-1 rounded-full border border-brand-border-accent bg-white px-2.5 py-1 text-[10px] font-semibold text-brand-primary shadow-sm">
               <Sparkles className="h-3 w-3 text-brand-accent-dark" />
-              Gemini 2.5 Flash
+              Gemini AI
               {remainingQuota !== null ? ` · ${remainingQuota}` : ""}
             </span>
           )}
