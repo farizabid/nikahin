@@ -56,6 +56,8 @@ export const OnboardingProfileSchema = z.object({
   partnerBName: z.string().trim().min(1, "Nama pasangan kedua wajib diisi").max(80),
   targetDate: IsoDateStringSchema.nullable(),
   isDateUnsure: z.boolean(),
+  city: z.string().trim().max(120).optional(),
+  guestEstimate: z.number().int().min(0).max(100_000).nullable().optional(),
   themeTitle: z.string().trim().max(120).optional(),
 });
 export type OnboardingProfile = z.infer<typeof OnboardingProfileSchema>;
@@ -87,10 +89,15 @@ export type BudgetCategory = z.infer<typeof BudgetCategorySchema>;
 export const ExpenseSchema = z.object({
   id: z.string().trim().min(1).max(128),
   categoryId: z.string().trim().min(1).max(128),
+  vendorId: z.string().trim().max(128).nullable().optional(),
   title: z.string().trim().min(1, "Judul pengeluaran wajib diisi").max(160),
   amount: PositiveIdrAmountSchema,
   paymentType: PaymentTypeSchema,
   expenseDate: IsoDateStringSchema,
+  receiptKey: z.string().trim().max(512).nullable().optional(),
+  receiptLocalId: z.string().trim().max(128).nullable().optional(),
+  receiptName: z.string().trim().max(200).nullable().optional(),
+  receiptMimeType: z.string().trim().max(120).nullable().optional(),
   note: z.string().trim().max(500),
 });
 export type Expense = z.infer<typeof ExpenseSchema>;
@@ -128,6 +135,11 @@ export const VendorSummarySchema = z.object({
   name: z.string().trim().min(1, "Nama vendor wajib diisi").max(120),
   category: z.string().trim().min(1, "Kategori vendor wajib diisi").max(80),
   city: z.string().trim().max(80),
+  contact: z.string().trim().max(160).optional(),
+  surveyScheduledAt: z.string().trim().max(40).nullable().optional(),
+  packageName: z.string().trim().max(160).optional(),
+  pros: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
+  cons: z.array(z.string().trim().min(1).max(200)).max(20).optional(),
   quotedPrice: NonNegativeIdrAmountSchema,
   rating: z.number().min(0).max(5),
   status: VendorStatusSchema,
@@ -149,7 +161,7 @@ export const GuestWorkspaceSnapshotSchema = z.object({
   version: z.literal(1),
   clientMigrationId: z.string().uuid(),
   profile: OnboardingProfileSchema,
-  savingGoalAmount: PositiveIdrAmountSchema,
+  savingGoalAmount: NonNegativeIdrAmountSchema,
   savingEntries: z.array(SavingEntrySchema),
   budgetCategories: z.array(BudgetCategorySchema),
   expenses: z.array(ExpenseSchema),

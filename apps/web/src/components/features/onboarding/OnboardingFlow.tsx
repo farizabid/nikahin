@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, ArrowRight, Calendar, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowRight, Calendar, MapPin, Sparkles, Users } from "lucide-react";
 import { OnboardingProfileSchema } from "@repo/validation";
 import { useGuestWorkspace } from "@/lib/guest-store";
 import { formatIndoDate } from "@/lib/utils";
@@ -29,6 +29,12 @@ export function OnboardingFlow() {
   const [isDateUnsure, setIsDateUnsure] = useState(
     snapshot.profile.isDateUnsure,
   );
+  const [city, setCity] = useState(snapshot.profile.city ?? "");
+  const [guestEstimateRaw, setGuestEstimateRaw] = useState(
+    snapshot.profile.guestEstimate != null
+      ? String(snapshot.profile.guestEstimate)
+      : "",
+  );
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -37,12 +43,20 @@ export function OnboardingFlow() {
     setPartnerB(normalizeDefaultName(snapshot.profile.partnerBName, "Pasangan B"));
     setTargetDate(snapshot.profile.targetDate ?? "");
     setIsDateUnsure(snapshot.profile.isDateUnsure);
+    setCity(snapshot.profile.city ?? "");
+    setGuestEstimateRaw(
+      snapshot.profile.guestEstimate != null
+        ? String(snapshot.profile.guestEstimate)
+        : "",
+    );
   }, [
     isHydrated,
     snapshot.profile.partnerAName,
     snapshot.profile.partnerBName,
     snapshot.profile.targetDate,
     snapshot.profile.isDateUnsure,
+    snapshot.profile.city,
+    snapshot.profile.guestEstimate,
   ]);
 
   const previewA = partnerA.trim() || "Raka";
@@ -53,11 +67,24 @@ export function OnboardingFlow() {
 
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const trimmedGuests = guestEstimateRaw.trim();
+    let parsedGuestEstimate: number | null = null;
+    if (trimmedGuests !== "") {
+      const num = Number(trimmedGuests);
+      if (!Number.isInteger(num) || num < 0) {
+        setErrorMsg("Perkiraan jumlah tamu harus berupa angka bulat 0 atau lebih.");
+        return;
+      }
+      parsedGuestEstimate = num;
+    }
+
     const payload = {
       partnerAName: partnerA.trim(),
       partnerBName: partnerB.trim(),
       targetDate: isDateUnsure || !targetDate ? null : targetDate,
       isDateUnsure,
+      city: city.trim(),
+      guestEstimate: parsedGuestEstimate,
       themeTitle: snapshot.concept.themeTitle,
     };
 
@@ -171,6 +198,23 @@ export function OnboardingFlow() {
                   <span>{previewDate}</span>
                 </div>
 
+                {(city.trim() || guestEstimateRaw.trim()) && (
+                  <div className="mt-3 flex flex-wrap items-center justify-center gap-2 text-[11px] font-medium text-[#F7E5B8]/90">
+                    {city.trim() && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1">
+                        <MapPin className="h-3 w-3 text-[#EAD093]" />
+                        {city.trim()}
+                      </span>
+                    )}
+                    {guestEstimateRaw.trim() && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-3 py-1 tabular-nums">
+                        <Users className="h-3 w-3 text-[#EAD093]" />
+                        ± {guestEstimateRaw.trim()} tamu
+                      </span>
+                    )}
+                  </div>
+                )}
+
                 <p className="mt-6 max-w-[240px] text-xs leading-relaxed text-white/65">
                   Pratinjau ini langsung hidup di beranda kalian bersama
                   countdown &amp; ring dana pernikahan.
@@ -270,6 +314,55 @@ export function OnboardingFlow() {
                     />
                     <span>Belum menentukan tanggal pasti</span>
                   </label>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="wedding-city"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-ink-secondary"
+                    >
+                      Kota rencana acara{" "}
+                      <span className="font-normal normal-case tracking-normal text-ink-muted">
+                        (opsional)
+                      </span>
+                    </label>
+                    <input
+                      id="wedding-city"
+                      name="city"
+                      type="text"
+                      maxLength={120}
+                      value={city}
+                      onChange={(e) => setCity(e.target.value)}
+                      placeholder="Jakarta / Bandung"
+                      className="min-h-[48px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-base font-medium text-ink-primary placeholder:text-ink-muted/70 transition-colors focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="wedding-guest-estimate"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.12em] text-ink-secondary"
+                    >
+                      Perkiraan tamu{" "}
+                      <span className="font-normal normal-case tracking-normal text-ink-muted">
+                        (opsional)
+                      </span>
+                    </label>
+                    <input
+                      id="wedding-guest-estimate"
+                      name="guestEstimate"
+                      type="number"
+                      min={0}
+                      max={100000}
+                      step={1}
+                      inputMode="numeric"
+                      value={guestEstimateRaw}
+                      onChange={(e) => setGuestEstimateRaw(e.target.value)}
+                      placeholder="300"
+                      className="min-h-[48px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-base font-medium text-ink-primary tabular-nums placeholder:text-ink-muted/70 transition-colors focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 {errorMsg && (

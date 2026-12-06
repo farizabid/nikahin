@@ -259,6 +259,11 @@ describe("Hono API Health, Guest AI Chat, & Auth Guard", () => {
           categories: ["Venue", "Katering"],
           vendorsCount: 3,
           themeTitle: "Intimate Garden",
+          themePreset: "sage-ivory",
+          styleTradition: "Adat Sunda Modern",
+          guestEstimate: 250,
+          paletteHexes: ["#C89F52", "#122344"],
+          priorities: ["Katering enak", "Dokumentasi cinematic"],
         },
       }),
     });
@@ -272,6 +277,28 @@ describe("Hono API Health, Guest AI Chat, & Auth Guard", () => {
     expect(validBody.mode).toBe("unconfigured");
     expect(validBody.draft).toBeNull();
     expect(validBody.reply.length).toBeGreaterThan(10);
+
+    // Invalid paletteHexes format rejected with 400
+    const badHexRes = await apiApp.request("/api/v1/ai/guest-chat", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        message: "Kasih ide dekorasi",
+        contextSummary: {
+          coupleLabel: "Alya & Bima",
+          targetDate: null,
+          savingGoalAmount: 0,
+          totalSaved: 0,
+          totalBudget: 0,
+          totalSpent: 0,
+          categories: [],
+          vendorsCount: 0,
+          themeTitle: "",
+          paletteHexes: ["javascript:alert(1)"],
+        },
+      }),
+    });
+    expect(badHexRes.status).toBe(400);
 
     // Invalid payload: empty message & float amount
     const invalidRes = await apiApp.request("/api/v1/ai/guest-chat", {

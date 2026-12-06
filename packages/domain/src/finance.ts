@@ -4,9 +4,19 @@ export type MilestoneThreshold = (typeof MILESTONE_THRESHOLDS)[number];
 const DESCENDING_MILESTONES: readonly MilestoneThreshold[] = [100, 75, 50, 25];
 const YEAR_MONTH_REGEX = /^(\d{4})-(\d{2})/;
 
+export type SavingSourceKey = "partner_a" | "partner_b" | "joint" | "other";
+
+export type SavingsPaceStatus = "achieved" | "on_track" | "accelerate" | "unset";
+
 export interface SavingsEntryInput {
   amount: number;
   entryDate: string;
+  source?: SavingSourceKey;
+}
+
+export interface SavingsSummaryOptions {
+  targetDate?: string | null;
+  now?: Date;
 }
 
 export interface SavingsSummary {
@@ -14,8 +24,14 @@ export interface SavingsSummary {
   goalAmount: number;
   progressPercent: number;
   remainingAmount: number;
+  surplusAmount: number;
   monthlyAverage: number;
   estimatedMonthsRemaining: number | null;
+  estimatedTargetMonthLabel: string | null;
+  recommendedMonthlyAmount: number | null;
+  monthsUntilTarget: number | null;
+  paceStatus: SavingsPaceStatus;
+  sourceBreakdown: Record<SavingSourceKey, number>;
   isGoalReached: boolean;
 }
 
@@ -134,18 +150,48 @@ export function formatCompactIDR(amount: number): string {
   return `${prefix}${abs}`;
 }
 
+const ID_SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "Mei",
+  "Jun",
+  "Jul",
+  "Agu",
+  "Sep",
+  "Okt",
+  "Nov",
+  "Des",
+] as const;
+
+function formatMonthIndexLabel(monthIndex: number): string {
+  const year = Math.floor(monthIndex / 12);
+  const month = ((monthIndex % 12) + 12) % 12;
+  return `${ID_SHORT_MONTHS[month] ?? "Jan"} ${year}`;
+}
+
 export function calculateSavingsSummary(
   goalAmount: number,
   entries: ReadonlyArray<SavingsEntryInput>,
+  options?: SavingsSummaryOptions,
 ): SavingsSummary {
   const safeGoal = toNonNegativeInt(goalAmount);
   let totalSaved = 0;
   let minMonth: number | null = null;
   let maxMonth: number | null = null;
+  const sourceBreakdown: Record<SavingSourceKey, number> = {
+    partner_a: 0,
+    partner_b: 0,
+    joint: 0,
+    other: 0,
+  };
 
   for (const entry of entries) {
     const safeAmount = toNonNegativeInt(entry.amount);
     totalSaved += safeAmount;
+    const sourceKey: SavingSourceKey = entry.source ?? "other";
+    sourceBreakdown[sourceKey] += safeAmount;
 
     const monthIndex = parseMonthIndex(entry.entryDate);
     if (monthIndex !== null) {
@@ -159,6 +205,7 @@ export function calculateSavingsSummary(
   }
 
   const remainingAmount = Math.max(0, safeGoal - totalSaved);
+  const surplusAmount = safeGoal > 0 ? Math.max(0, totalSaved - safeGoal) : 0;
   const isGoalReached = safeGoal > 0 && totalSaved >= safeGoal;
   const progressPercent =
     safeGoal <= 0 ? 0 : Math.min(100, Math.floor((totalSaved * 100) / safeGoal));
@@ -181,13 +228,63 @@ export function calculateSavingsSummary(
     estimatedMonthsRemaining = Math.ceil(remainingAmount / monthlyAverage);
   }
 
+  const nowDate = options?.now ?? new Date();
+  const currentMonthIndex = nowDate.getFullYear() * 12 + nowDate.getMonth();
+
+  const estimatedTargetMonthLabel =
+    estimatedMonthsRemaining !== null && estimatedMonthsRemaining > 0
+      ? formatMonthIndexLabel(currentMonthIndex + estimatedMonthsRemaining)
+      : isGoalReached
+        ? "Tercapai"
+        : null;
+
+  let monthsUntilTarget: number | null = null;
+  let recommendedMonthlyAmount: number | null = null;
+  if (options?.targetDate) {
+    const targetMonthIdx = parseMonthIndex(options.targetDate);
+    if (targetMonthIdx !== null) {
+      const diff = targetMonthIdx - currentMonthIndex;
+      if (diff > 0) {
+        monthsUntilTarget = diff;
+        if (remainingAmount > 0) {
+          recommendedMonthlyAmount = Math.ceil(remainingAmount / diff);
+        } else if (safeGoal > 0) {
+          recommendedMonthlyAmount = 0;
+        }
+      }
+    }
+  }
+
+  let paceStatus: SavingsPaceStatus;
+  if (safeGoal <= 0) {
+    paceStatus = "unset";
+  } else if (isGoalReached) {
+    paceStatus = "achieved";
+  } else if (
+    recommendedMonthlyAmount !== null &&
+    recommendedMonthlyAmount > 0 &&
+    monthlyAverage < recommendedMonthlyAmount
+  ) {
+    paceStatus = "accelerate";
+  } else if (monthlyAverage > 0) {
+    paceStatus = "on_track";
+  } else {
+    paceStatus = recommendedMonthlyAmount !== null ? "accelerate" : "unset";
+  }
+
   return {
     totalSaved,
     goalAmount: safeGoal,
     progressPercent,
     remainingAmount,
+    surplusAmount,
     monthlyAverage,
     estimatedMonthsRemaining,
+    estimatedTargetMonthLabel,
+    recommendedMonthlyAmount,
+    monthsUntilTarget,
+    paceStatus,
+    sourceBreakdown,
     isGoalReached,
   };
 }

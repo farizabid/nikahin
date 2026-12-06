@@ -61,13 +61,15 @@ describe("calculateSavingsSummary", () => {
       { amount: 25_000_000, entryDate: "2026-03-10" },
     ]);
 
-    expect(summary).toEqual({
+    expect(summary).toMatchObject({
       totalSaved: 75_000_000,
       goalAmount: 150_000_000,
       progressPercent: 50,
       remainingAmount: 75_000_000,
+      surplusAmount: 0,
       monthlyAverage: 25_000_000,
       estimatedMonthsRemaining: 3,
+      paceStatus: "on_track",
       isGoalReached: false,
     });
   });
@@ -108,25 +110,56 @@ describe("calculateSavingsSummary", () => {
   });
 
   it("handles empty entries and zero goal safely", () => {
-    expect(calculateSavingsSummary(100_000_000, [])).toEqual({
+    expect(calculateSavingsSummary(100_000_000, [])).toMatchObject({
       totalSaved: 0,
       goalAmount: 100_000_000,
       progressPercent: 0,
       remainingAmount: 100_000_000,
+      surplusAmount: 0,
       monthlyAverage: 0,
       estimatedMonthsRemaining: null,
+      paceStatus: "unset",
       isGoalReached: false,
     });
 
-    expect(calculateSavingsSummary(0, [])).toEqual({
+    expect(calculateSavingsSummary(0, [])).toMatchObject({
       totalSaved: 0,
       goalAmount: 0,
       progressPercent: 0,
       remainingAmount: 0,
+      surplusAmount: 0,
       monthlyAverage: 0,
       estimatedMonthsRemaining: null,
+      paceStatus: "unset",
       isGoalReached: false,
     });
+  });
+
+  it("computes source breakdown, surplus, recommended monthly pace, and accelerate status", () => {
+    const summary = calculateSavingsSummary(
+      120_000_000,
+      [
+        { amount: 10_000_000, entryDate: "2026-10-01", source: "partner_a" },
+        { amount: 10_000_000, entryDate: "2026-11-01", source: "partner_b" },
+      ],
+      { targetDate: "2027-10-01", now: new Date("2026-12-06T00:00:00Z") },
+    );
+
+    expect(summary.sourceBreakdown).toEqual({
+      partner_a: 10_000_000,
+      partner_b: 10_000_000,
+      joint: 0,
+      other: 0,
+    });
+    expect(summary.monthsUntilTarget).toBe(10);
+    expect(summary.recommendedMonthlyAmount).toBe(10_000_000);
+    expect(summary.paceStatus).toBe("on_track");
+
+    const surplus = calculateSavingsSummary(100_000_000, [
+      { amount: 115_000_000, entryDate: "2026-12-01", source: "joint" },
+    ]);
+    expect(surplus.surplusAmount).toBe(15_000_000);
+    expect(surplus.paceStatus).toBe("achieved");
   });
 });
 

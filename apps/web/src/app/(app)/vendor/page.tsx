@@ -4,8 +4,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Building2,
+  CalendarClock,
   Camera,
   Check,
+  ClipboardList,
   ExternalLink,
   FileText,
   Film,
@@ -13,9 +15,14 @@ import {
   Image as ImageIcon,
   Loader2,
   MapPin,
+  Package,
+  Phone,
   Play,
   Plus,
+  Search,
   Star,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   Upload,
   X,
@@ -50,6 +57,36 @@ const STATUS_LABELS: Record<VendorStatus, string> = {
 };
 
 const MAX_COMPARE_VENDORS = 3;
+const MAX_PROS_CONS_ITEMS = 20;
+
+function toDateTimeLocalValue(value?: string | null): string {
+  if (!value) return "";
+  const trimmed = value.trim();
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
+    return trimmed.slice(0, 16);
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const yyyy = parsed.getFullYear();
+  const mm = String(parsed.getMonth() + 1).padStart(2, "0");
+  const dd = String(parsed.getDate()).padStart(2, "0");
+  const hh = String(parsed.getHours()).padStart(2, "0");
+  const min = String(parsed.getMinutes()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}T${hh}:${min}`;
+}
+
+function formatSurveyDateTime(value?: string | null): string {
+  if (!value) return "";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(parsed);
+}
 
 function countSurveyMedia(media?: VendorSurveyMedia[]): {
   photos: number;
@@ -89,11 +126,15 @@ export default function VendorPage() {
     mode,
     weddingId,
     addVendor,
+    updateVendorDetails,
     updateVendorStatus,
     updateVendorMedia,
+    deleteVendor,
   } = useGuestWorkspace();
 
   const [statusFilter, setStatusFilter] = useState<VendorStatus | "all">("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
 
   // ST-08: Compare 2-3 vendors side-by-side
@@ -104,12 +145,33 @@ export default function VendorPage() {
   const [name, setName] = useState("");
   const [category, setCategory] = useState("Venue & Gedung");
   const [city, setCity] = useState("Jakarta");
+  const [contact, setContact] = useState("");
+  const [surveyScheduledAt, setSurveyScheduledAt] = useState("");
   const [priceRaw, setPriceRaw] = useState("45.000.000");
   const [rating, setRating] = useState<number>(4.8);
   const [status, setStatus] = useState<VendorStatus>("to_survey");
   const [notes, setNotes] = useState("");
   const [draftMedia, setDraftMedia] = useState<VendorSurveyMedia[]>([]);
   const [isUploadingDraft, setIsUploadingDraft] = useState(false);
+
+  // ST-07: Detail & Edit Survey Results Modal state
+  const [detailVendorId, setDetailVendorId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editCategory, setEditCategory] = useState("");
+  const [editCity, setEditCity] = useState("");
+  const [editContact, setEditContact] = useState("");
+  const [editStatus, setEditStatus] = useState<VendorStatus>("to_survey");
+  const [editSurveyScheduledAt, setEditSurveyScheduledAt] = useState("");
+  const [editPackageName, setEditPackageName] = useState("");
+  const [editPriceRaw, setEditPriceRaw] = useState("");
+  const [editRating, setEditRating] = useState<number>(4);
+  const [editPros, setEditPros] = useState<string[]>([]);
+  const [editCons, setEditCons] = useState<string[]>([]);
+  const [newProInput, setNewProInput] = useState("");
+  const [newConInput, setNewConInput] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [confirmDeleteVendor, setConfirmDeleteVendor] = useState(false);
 
   // Survey gallery modal state
   const [galleryVendorId, setGalleryVendorId] = useState<string | null>(null);
@@ -205,10 +267,41 @@ export default function VendorPage() {
     };
   }, []);
 
-  const filteredVendors =
-    statusFilter === "all"
-      ? snapshot.vendors
-      : snapshot.vendors.filter((v) => v.status === statusFilter);
+  const availableCategories = useMemo(() => {
+    const set = new Set<string>();
+    for (const cat of snapshot.budgetCategories) {
+      if (cat.name.trim()) set.add(cat.name.trim());
+    }
+    set.add("Dokumentasi");
+    set.add("WO & MC");
+    for (const v of snapshot.vendors) {
+      if (v.category.trim()) set.add(v.category.trim());
+    }
+    return Array.from(set);
+  }, [snapshot.budgetCategories, snapshot.vendors]);
+
+  const filteredVendors = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    return snapshot.vendors.filter((v) => {
+      if (statusFilter !== "all" && v.status !== statusFilter) return false;
+      if (categoryFilter !== "all" && v.category !== categoryFilter) {
+        return false;
+      }
+      if (query) {
+        const hay = `${v.name} ${v.category} ${v.city} ${v.packageName ?? ""} ${v.contact ?? ""} ${v.notes}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+  }, [snapshot.vendors, statusFilter, categoryFilter, searchQuery]);
+
+  const detailVendor = useMemo(
+    () =>
+      detailVendorId
+        ? (snapshot.vendors.find((v) => v.id === detailVendorId) ?? null)
+        : null,
+    [detailVendorId, snapshot.vendors],
+  );
 
   const selectedVendors = useMemo(
     () =>
@@ -238,16 +331,113 @@ export default function VendorPage() {
   }, [activeMediaId, galleryMediaList]);
 
   useEffect(() => {
-    if (!showCompareModal && !galleryVendorId) return;
+    if (!showCompareModal && !galleryVendorId && !detailVendorId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setShowCompareModal(false);
         setGalleryVendorId(null);
+        setDetailVendorId(null);
+        setConfirmDeleteVendor(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showCompareModal, galleryVendorId]);
+  }, [showCompareModal, galleryVendorId, detailVendorId]);
+
+  const openVendorDetail = (vendor: VendorSummary) => {
+    setDetailVendorId(vendor.id);
+    setEditName(vendor.name);
+    setEditCategory(vendor.category);
+    setEditCity(vendor.city ?? "");
+    setEditContact(vendor.contact ?? "");
+    setEditStatus(vendor.status);
+    setEditSurveyScheduledAt(toDateTimeLocalValue(vendor.surveyScheduledAt));
+    setEditPackageName(vendor.packageName ?? "");
+    setEditPriceRaw(
+      vendor.quotedPrice > 0 ? vendor.quotedPrice.toLocaleString("id-ID") : "0",
+    );
+    setEditRating(vendor.rating);
+    setEditPros(vendor.pros ? [...vendor.pros] : []);
+    setEditCons(vendor.cons ? [...vendor.cons] : []);
+    setNewProInput("");
+    setNewConInput("");
+    setEditNotes(vendor.notes ?? "");
+    setDetailError(null);
+    setConfirmDeleteVendor(false);
+  };
+
+  const handleAddProItem = () => {
+    const clean = newProInput.trim().slice(0, 200);
+    if (!clean) return;
+    if (editPros.length >= MAX_PROS_CONS_ITEMS) {
+      setDetailError(`Maksimal ${MAX_PROS_CONS_ITEMS} poin plus.`);
+      return;
+    }
+    setEditPros((prev) => [...prev, clean]);
+    setNewProInput("");
+    setDetailError(null);
+  };
+
+  const handleAddConItem = () => {
+    const clean = newConInput.trim().slice(0, 200);
+    if (!clean) return;
+    if (editCons.length >= MAX_PROS_CONS_ITEMS) {
+      setDetailError(`Maksimal ${MAX_PROS_CONS_ITEMS} poin minus.`);
+      return;
+    }
+    setEditCons((prev) => [...prev, clean]);
+    setNewConInput("");
+    setDetailError(null);
+  };
+
+  const handleSaveVendorDetail = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!detailVendor) return;
+    const trimmedName = editName.trim();
+    if (!trimmedName) {
+      setDetailError("Nama vendor wajib diisi.");
+      return;
+    }
+    const res = updateVendorDetails(detailVendor.id, {
+      name: trimmedName,
+      category: editCategory.trim() || detailVendor.category,
+      city: editCity.trim(),
+      contact: editContact.trim(),
+      status: editStatus,
+      surveyScheduledAt: editSurveyScheduledAt.trim()
+        ? editSurveyScheduledAt.trim()
+        : null,
+      packageName: editPackageName.trim(),
+      quotedPrice:
+        editPriceRaw.trim() === "" ? 0 : parseMoneyInput(editPriceRaw),
+      rating: editRating,
+      pros: editPros,
+      cons: editCons,
+      notes: editNotes.trim(),
+    });
+    if (!res.ok) {
+      setDetailError(res.error ?? "Gagal memperbarui detail vendor.");
+      return;
+    }
+    setDetailVendorId(null);
+    setConfirmDeleteVendor(false);
+    setFeedback(`Detail & hasil survey ${trimmedName} berhasil diperbarui.`);
+  };
+
+  const handleDeleteDetailVendor = () => {
+    if (!detailVendor) return;
+    const deletedName = detailVendor.name;
+    const deletedId = detailVendor.id;
+    const res = deleteVendor(deletedId);
+    if (!res.ok) {
+      setDetailError(res.error ?? "Gagal menghapus vendor.");
+      return;
+    }
+    setSelectedCompareIds((prev) => prev.filter((id) => id !== deletedId));
+    setDetailVendorId(null);
+    setConfirmDeleteVendor(false);
+    setFeedback(`Vendor ${deletedName} telah dihapus dari daftar.`);
+  };
 
   const processSelectedFiles = useCallback(
     async (
@@ -466,11 +656,15 @@ export default function VendorPage() {
     const res = addVendor({
       name: name.trim(),
       category,
-      city,
+      city: city.trim(),
+      contact: contact.trim(),
+      surveyScheduledAt: surveyScheduledAt.trim()
+        ? surveyScheduledAt.trim()
+        : null,
       quotedPrice: parseMoneyInput(priceRaw),
       rating,
       status,
-      notes,
+      notes: notes.trim(),
       ...(draftMedia.length > 0 ? { surveyMedia: draftMedia } : {}),
     });
     if (!res.ok) {
@@ -478,6 +672,8 @@ export default function VendorPage() {
       return;
     }
     setName("");
+    setContact("");
+    setSurveyScheduledAt("");
     setNotes("");
     setRating(4.8);
     setDraftMedia([]);
@@ -683,6 +879,24 @@ export default function VendorPage() {
 
             <div>
               <label
+                htmlFor="ven-contact"
+                className="mb-1.5 block text-xs font-semibold text-brand-primary"
+              >
+                Kontak (WA / IG / Telp)
+              </label>
+              <input
+                id="ven-contact"
+                type="text"
+                maxLength={160}
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                placeholder="0812-xxxx / @vendor.id"
+                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label
                 htmlFor="ven-price"
                 className="mb-1.5 block text-xs font-semibold text-brand-primary"
               >
@@ -720,6 +934,33 @@ export default function VendorPage() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div
+              className={cn(
+                "rounded-2xl transition-colors",
+                status === "scheduled" &&
+                  "border border-brand-accent bg-brand-accent-tint/45 p-2.5",
+              )}
+            >
+              <label
+                htmlFor="ven-survey-schedule"
+                className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-brand-primary"
+              >
+                <span>Jadwal Survey</span>
+                {status === "scheduled" && (
+                  <span className="rounded-full bg-brand-primary px-2 py-0.5 text-[10px] font-semibold text-white">
+                    Tahap Terjadwal
+                  </span>
+                )}
+              </label>
+              <input
+                id="ven-survey-schedule"
+                type="datetime-local"
+                value={surveyScheduledAt}
+                onChange={(e) => setSurveyScheduledAt(e.target.value)}
+                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+              />
             </div>
 
             {/* Rating 1-5 Picker */}
@@ -903,38 +1144,88 @@ export default function VendorPage() {
         </motion.form>
       )}
 
-      {/* 6-Stage Pipeline Filter Pills */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={() => setStatusFilter("all")}
-          className={cn(
-            "min-h-[44px] rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm",
-            statusFilter === "all"
-              ? "bg-brand-primary text-white shadow-sm"
-              : "bg-white/90 text-ink-secondary hover:text-brand-primary",
-          )}
-        >
-          Semua ({snapshot.vendors.length})
-        </button>
-        {VENDOR_STATUSES.map((st) => {
-          const count = snapshot.vendors.filter((v) => v.status === st).length;
-          return (
-            <button
-              key={st}
-              type="button"
-              onClick={() => setStatusFilter(st)}
-              className={cn(
-                "min-h-[44px] rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm",
-                statusFilter === st
-                  ? "bg-brand-primary text-white shadow-sm"
-                  : "bg-white/90 text-ink-secondary hover:text-brand-primary",
-              )}
+      {/* ST-07: Search + Category Filter Bar + 6-Stage Pipeline Filter Pills */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+          <div className="relative sm:col-span-7 lg:col-span-8">
+            <label htmlFor="vendor-search" className="sr-only">
+              Cari nama vendor
+            </label>
+            <Search
+              className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              id="vendor-search"
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama vendor, paket, atau kota..."
+              className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white/95 pl-11 pr-10 text-sm text-ink-primary placeholder:text-ink-muted focus:border-brand-accent focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Hapus pencarian vendor"
+                className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:bg-brand-tint hover:text-brand-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+          <div className="sm:col-span-5 lg:col-span-4">
+            <label htmlFor="vendor-category-filter" className="sr-only">
+              Filter kategori vendor
+            </label>
+            <select
+              id="vendor-category-filter"
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white/95 px-4 text-sm font-medium text-brand-primary focus:border-brand-accent focus:outline-none"
             >
-              {STATUS_LABELS[st]} ({count})
-            </button>
-          );
-        })}
+              <option value="all">Semua Kategori ({snapshot.vendors.length})</option>
+              {availableCategories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setStatusFilter("all")}
+            className={cn(
+              "min-h-[44px] rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm",
+              statusFilter === "all"
+                ? "bg-brand-primary text-white shadow-sm"
+                : "bg-white/90 text-ink-secondary hover:text-brand-primary",
+            )}
+          >
+            Semua ({snapshot.vendors.length})
+          </button>
+          {VENDOR_STATUSES.map((st) => {
+            const count = snapshot.vendors.filter((v) => v.status === st).length;
+            return (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setStatusFilter(st)}
+                className={cn(
+                  "min-h-[44px] rounded-full px-4 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm",
+                  statusFilter === st
+                    ? "bg-brand-primary text-white shadow-sm"
+                    : "bg-white/90 text-ink-secondary hover:text-brand-primary",
+                )}
+              >
+                {STATUS_LABELS[st]} ({count})
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Vendor Gallery */}
@@ -1077,6 +1368,52 @@ export default function VendorPage() {
                         {formatIDR(vendor.quotedPrice)}
                       </span>
                     </div>
+
+                    {(vendor.packageName ||
+                      vendor.contact ||
+                      vendor.surveyScheduledAt) && (
+                      <div className="mt-2.5 space-y-1 text-[11px] text-ink-secondary">
+                        {vendor.packageName && (
+                          <p className="flex items-center gap-1.5 font-medium text-brand-primary">
+                            <Package className="h-3.5 w-3.5 shrink-0 text-brand-accent-dark" />
+                            <span className="truncate">{vendor.packageName}</span>
+                          </p>
+                        )}
+                        {vendor.contact && (
+                          <p className="flex items-center gap-1.5">
+                            <Phone className="h-3.5 w-3.5 shrink-0 text-brand-accent-dark" />
+                            <span className="truncate">{vendor.contact}</span>
+                          </p>
+                        )}
+                        {vendor.surveyScheduledAt && (
+                          <p className="flex items-center gap-1.5 font-medium text-brand-accent-dark">
+                            <CalendarClock className="h-3.5 w-3.5 shrink-0" />
+                            <span>
+                              Survey: {formatSurveyDateTime(vendor.surveyScheduledAt)}
+                            </span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
+                    {((vendor.pros && vendor.pros.length > 0) ||
+                      (vendor.cons && vendor.cons.length > 0)) && (
+                      <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+                        {vendor.pros && vendor.pros.length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700">
+                            <ThumbsUp className="h-3 w-3" />
+                            {vendor.pros.length} Plus
+                          </span>
+                        )}
+                        {vendor.cons && vendor.cons.length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2.5 py-0.5 text-rose-700">
+                            <ThumbsDown className="h-3 w-3" />
+                            {vendor.cons.length} Minus
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     {vendor.notes && (
                       <p className="mt-3 text-xs leading-relaxed text-ink-secondary">
                         {vendor.notes}
@@ -1110,6 +1447,21 @@ export default function VendorPage() {
                         ))}
                       </select>
                     </div>
+
+                    {/* ST-07: Detail & Edit Survey Results Trigger */}
+                    <button
+                      type="button"
+                      onClick={() => openVendorDetail(vendor)}
+                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-brand-primary/15 bg-white px-3 text-xs font-semibold text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-tint/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <ClipboardList className="h-4 w-4 text-brand-accent-dark" />
+                        <span>Detail / Survey</span>
+                      </span>
+                      <span className="text-[11px] font-semibold text-brand-accent-dark">
+                        Edit
+                      </span>
+                    </button>
 
                     {/* Survey Media Gallery & Upload Trigger */}
                     <button
@@ -1182,6 +1534,458 @@ export default function VendorPage() {
           })}
         </div>
       )}
+
+      {/* ST-07: Detail & Edit Hasil Survey Modal */}
+      <AnimatePresence>
+        {detailVendor && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => {
+              setDetailVendorId(null);
+              setConfirmDeleteVendor(false);
+            }}
+            className="fixed inset-0 z-[64] flex items-center justify-center bg-[#101B30]/55 p-3 backdrop-blur-sm sm:p-6"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="vendor-detail-title"
+              initial={{ opacity: 0, y: 18, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12, scale: 0.98 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-[28px] border border-brand-border-accent bg-white shadow-2xl"
+            >
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-brand-primary/10 bg-white/95 px-5 py-4 backdrop-blur-md sm:px-7">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-accent-dark">
+                    Detail &amp; Hasil Survey Vendor
+                  </p>
+                  <h2
+                    id="vendor-detail-title"
+                    className="truncate font-serif text-2xl font-semibold text-brand-primary sm:text-3xl"
+                  >
+                    {detailVendor.name}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDetailVendorId(null);
+                    setConfirmDeleteVendor(false);
+                  }}
+                  aria-label="Tutup modal detail vendor"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              <form
+                onSubmit={handleSaveVendorDetail}
+                className="space-y-5 p-5 sm:p-7"
+              >
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="detail-ven-name"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Nama Vendor
+                    </label>
+                    <input
+                      id="detail-ven-name"
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={editName}
+                      onChange={(e) => setEditName(e.target.value)}
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-category"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Kategori
+                    </label>
+                    <select
+                      id="detail-ven-category"
+                      value={editCategory}
+                      onChange={(e) => setEditCategory(e.target.value)}
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                    >
+                      {availableCategories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-city"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Kota / Area
+                    </label>
+                    <input
+                      id="detail-ven-city"
+                      type="text"
+                      maxLength={80}
+                      value={editCity}
+                      onChange={(e) => setEditCity(e.target.value)}
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-contact"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Kontak (WA / IG / No. Telp)
+                    </label>
+                    <input
+                      id="detail-ven-contact"
+                      type="text"
+                      maxLength={160}
+                      value={editContact}
+                      onChange={(e) => setEditContact(e.target.value)}
+                      placeholder="0812-xxxx / @vendor.id"
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-status"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Tahap Pipeline
+                    </label>
+                    <select
+                      id="detail-ven-status"
+                      value={editStatus}
+                      onChange={(e) =>
+                        setEditStatus(e.target.value as VendorStatus)
+                      }
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                    >
+                      {VENDOR_STATUSES.map((st) => (
+                        <option key={st} value={st}>
+                          {STATUS_LABELS[st]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-schedule"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Jadwal Survey
+                    </label>
+                    <input
+                      id="detail-ven-schedule"
+                      type="datetime-local"
+                      value={editSurveyScheduledAt}
+                      onChange={(e) => setEditSurveyScheduledAt(e.target.value)}
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-package"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Nama Paket
+                    </label>
+                    <input
+                      id="detail-ven-package"
+                      type="text"
+                      maxLength={160}
+                      value={editPackageName}
+                      onChange={(e) => setEditPackageName(e.target.value)}
+                      placeholder="Mis. Paket Intimate 300 Pax"
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="detail-ven-price"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Harga Penawaran (Rp)
+                    </label>
+                    <input
+                      id="detail-ven-price"
+                      type="text"
+                      inputMode="numeric"
+                      value={editPriceRaw}
+                      onChange={(e) => {
+                        const raw = e.target.value.replace(/[^\d]/g, "");
+                        if (raw === "") {
+                          setEditPriceRaw("");
+                          return;
+                        }
+                        const num = Number.parseInt(raw, 10);
+                        setEditPriceRaw(
+                          Number.isFinite(num)
+                            ? num.toLocaleString("id-ID")
+                            : "0",
+                        );
+                      }}
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm font-semibold text-brand-primary tabular-nums focus:border-brand-accent focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Interactive 1-5 Star Rating */}
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold text-brand-primary">
+                    Rating Hasil Survey ({editRating.toFixed(1)} / 5.0)
+                  </span>
+                  <div
+                    role="radiogroup"
+                    aria-label="Ubah rating vendor 1 sampai 5"
+                    className="inline-flex min-h-[46px] items-center gap-1 rounded-2xl border border-brand-primary/15 bg-brand-tint/35 px-2.5"
+                  >
+                    {[1, 2, 3, 4, 5].map((starVal) => {
+                      const active = Math.round(editRating) >= starVal;
+                      return (
+                        <button
+                          key={starVal}
+                          type="button"
+                          role="radio"
+                          aria-checked={Math.round(editRating) === starVal}
+                          aria-label={`Pilih rating ${starVal} bintang`}
+                          onClick={() => setEditRating(starVal)}
+                          className="flex h-11 w-11 items-center justify-center rounded-xl transition-colors hover:bg-brand-accent-tint/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                        >
+                          <Star
+                            className={cn(
+                              "h-5 w-5 transition-colors",
+                              active
+                                ? "fill-brand-accent text-brand-accent"
+                                : "text-brand-primary/25",
+                            )}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Poin Plus & Poin Minus */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {/* Pros */}
+                  <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                      <ThumbsUp className="h-3.5 w-3.5" />
+                      Poin Plus ({editPros.length})
+                    </p>
+                    <div className="mt-2.5 flex gap-2">
+                      <input
+                        type="text"
+                        aria-label="Tambah poin plus"
+                        maxLength={200}
+                        value={newProInput}
+                        onChange={(e) => setNewProInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddProItem();
+                          }
+                        }}
+                        placeholder="Mis. Parkir luas, AC dingin..."
+                        className="min-h-[44px] flex-1 rounded-xl border border-emerald-200 bg-white px-3 text-xs text-ink-primary focus:border-emerald-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddProItem}
+                        aria-label="Tambah poin plus ke daftar"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-emerald-700 px-3.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                    {editPros.length > 0 && (
+                      <ul className="mt-3 space-y-1.5">
+                        {editPros.map((pro, idx) => (
+                          <li
+                            key={`${pro}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5 text-xs text-emerald-900 shadow-sm"
+                          >
+                            <span className="break-words">{pro}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditPros((prev) =>
+                                  prev.filter((_, i) => i !== idx),
+                                )
+                              }
+                              aria-label={`Hapus poin plus ${pro}`}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+
+                  {/* Cons */}
+                  <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-4">
+                    <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-800">
+                      <ThumbsDown className="h-3.5 w-3.5" />
+                      Poin Minus ({editCons.length})
+                    </p>
+                    <div className="mt-2.5 flex gap-2">
+                      <input
+                        type="text"
+                        aria-label="Tambah poin minus"
+                        maxLength={200}
+                        value={newConInput}
+                        onChange={(e) => setNewConInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddConItem();
+                          }
+                        }}
+                        placeholder="Mis. Charge vendor luar tinggi..."
+                        className="min-h-[44px] flex-1 rounded-xl border border-rose-200 bg-white px-3 text-xs text-ink-primary focus:border-rose-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddConItem}
+                        aria-label="Tambah poin minus ke daftar"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-xl bg-rose-600 px-3.5 text-xs font-semibold text-white hover:bg-rose-700"
+                      >
+                        <Plus className="h-4 w-4" />
+                      </button>
+                    </div>
+                    {editCons.length > 0 && (
+                      <ul className="mt-3 space-y-1.5">
+                        {editCons.map((con, idx) => (
+                          <li
+                            key={`${con}-${idx}`}
+                            className="flex items-center justify-between gap-2 rounded-xl bg-white px-3 py-1.5 text-xs text-rose-900 shadow-sm"
+                          >
+                            <span className="break-words">{con}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditCons((prev) =>
+                                  prev.filter((_, i) => i !== idx),
+                                )
+                              }
+                              aria-label={`Hapus poin minus ${con}`}
+                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-ink-muted hover:bg-rose-50 hover:text-rose-600"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="detail-ven-notes"
+                    className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                  >
+                    Catatan Hasil Survey
+                  </label>
+                  <textarea
+                    id="detail-ven-notes"
+                    rows={3}
+                    maxLength={1000}
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    placeholder="Catat detail negosiasi, bonus tambahan, atau impresi pasangan..."
+                    className="w-full rounded-2xl border border-brand-primary/15 bg-white p-3.5 text-sm leading-relaxed text-ink-primary focus:border-brand-accent focus:outline-none"
+                  />
+                </div>
+
+                {detailError && (
+                  <p
+                    role="alert"
+                    className="rounded-xl bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700"
+                  >
+                    {detailError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-brand-primary/10 pt-4">
+                  {/* 2-click inline Delete Vendor confirmation (no window.confirm) */}
+                  {confirmDeleteVendor ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleDeleteDetailVendor}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-rose-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Yakin Hapus Vendor?</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteVendor(false)}
+                        className="min-h-[44px] rounded-full bg-brand-tint px-3.5 text-xs font-semibold text-ink-secondary hover:text-brand-primary"
+                      >
+                        Batal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteVendor(true)}
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50/70 px-4 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Hapus Vendor</span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailVendorId(null);
+                        setConfirmDeleteVendor(false);
+                      }}
+                      className="min-h-[44px] rounded-full px-5 text-xs font-semibold text-ink-secondary hover:bg-brand-tint"
+                    >
+                      Tutup
+                    </button>
+                    <button
+                      type="submit"
+                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-primary px-6 text-xs font-semibold text-white shadow-sm hover:bg-brand-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <Check className="h-4 w-4 text-brand-accent-light" />
+                      <span>Simpan Detail Survey</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Survey Media Gallery & Upload Modal */}
       <AnimatePresence>
@@ -1544,6 +2348,20 @@ export default function VendorPage() {
                     <tbody className="divide-y divide-brand-primary/[0.08] text-sm">
                       <tr>
                         <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                          Nama Paket
+                        </th>
+                        {selectedVendors.map((v) => (
+                          <td
+                            key={v.id}
+                            className="px-3 py-4 align-top text-xs font-semibold text-brand-primary"
+                          >
+                            {v.packageName || "—"}
+                          </td>
+                        ))}
+                      </tr>
+
+                      <tr>
+                        <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
                           Harga Penawaran
                         </th>
                         {selectedVendors.map((v) => (
@@ -1615,6 +2433,70 @@ export default function VendorPage() {
 
                       <tr>
                         <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                          Kontak
+                        </th>
+                        {selectedVendors.map((v) => (
+                          <td
+                            key={v.id}
+                            className="px-3 py-4 align-top text-xs font-medium text-ink-primary"
+                          >
+                            {v.contact || "—"}
+                          </td>
+                        ))}
+                      </tr>
+
+                      <tr>
+                        <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                          Poin Plus
+                        </th>
+                        {selectedVendors.map((v) => (
+                          <td key={v.id} className="px-3 py-4 align-top text-xs">
+                            {v.pros && v.pros.length > 0 ? (
+                              <ul className="space-y-1 text-emerald-800">
+                                {v.pros.map((pro, idx) => (
+                                  <li
+                                    key={`${v.id}-pro-${idx}`}
+                                    className="flex items-start gap-1.5"
+                                  >
+                                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
+                                    <span>{pro}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="text-ink-muted">—</span>
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+
+                      <tr>
+                        <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
+                          Poin Minus
+                        </th>
+                        {selectedVendors.map((v) => (
+                          <td key={v.id} className="px-3 py-4 align-top text-xs">
+                            {v.cons && v.cons.length > 0 ? (
+                              <ul className="space-y-1 text-rose-700">
+                                {v.cons.map((con, idx) => (
+                                  <li
+                                    key={`${v.id}-con-${idx}`}
+                                    className="flex items-start gap-1.5"
+                                  >
+                                    <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+                                    <span>{con}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="text-ink-muted">—</span>
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+
+                      <tr>
+                        <th className="py-4 pr-4 text-xs font-semibold uppercase tracking-[0.12em] text-ink-muted">
                           Dokumentasi Survey
                         </th>
                         {selectedVendors.map((v) => (
@@ -1671,6 +2553,12 @@ export default function VendorPage() {
 
                       <dl className="mt-3 space-y-2 border-t border-brand-primary/10 pt-3 text-xs">
                         <div className="flex items-baseline justify-between gap-2">
+                          <dt className="text-ink-muted">Nama Paket</dt>
+                          <dd className="font-semibold text-brand-primary">
+                            {v.packageName || "—"}
+                          </dd>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
                           <dt className="text-ink-muted">Harga Penawaran</dt>
                           <dd className="flex items-center gap-1.5 font-bold text-brand-primary tabular-nums">
                             {lowestQuotedPrice !== null &&
@@ -1692,6 +2580,40 @@ export default function VendorPage() {
                           <dt className="text-ink-muted">Kota</dt>
                           <dd className="font-medium text-ink-primary">
                             {v.city || "Lokasi menyusul"}
+                          </dd>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-2">
+                          <dt className="text-ink-muted">Kontak</dt>
+                          <dd className="font-medium text-ink-primary">
+                            {v.contact || "—"}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-ink-muted">Poin Plus</dt>
+                          <dd className="mt-1">
+                            {v.pros && v.pros.length > 0 ? (
+                              <ul className="space-y-0.5 text-emerald-800">
+                                {v.pros.map((pro, idx) => (
+                                  <li key={`${v.id}-mpro-${idx}`}>+ {pro}</li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="text-ink-muted">—</span>
+                            )}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-ink-muted">Poin Minus</dt>
+                          <dd className="mt-1">
+                            {v.cons && v.cons.length > 0 ? (
+                              <ul className="space-y-0.5 text-rose-700">
+                                {v.cons.map((con, idx) => (
+                                  <li key={`${v.id}-mcon-${idx}`}>- {con}</li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <span className="text-ink-muted">—</span>
+                            )}
                           </dd>
                         </div>
                         <div className="flex items-baseline justify-between gap-2">

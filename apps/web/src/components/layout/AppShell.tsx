@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   Building2,
   Home,
   Palette,
@@ -47,7 +48,7 @@ const MOBILE_SECONDARY_NAV = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
-  const { mode, memberCount } = useGuestWorkspace();
+  const { mode, memberCount, syncError, clearSyncError } = useGuestWorkspace();
   const [quickOpen, setQuickOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [aiSheetOpen, setAiSheetOpen] = useState(false);
@@ -325,6 +326,41 @@ export function AppShell({ children }: { children: ReactNode }) {
         onClose={() => setInviteOpen(false)}
       />
       <MilestoneCelebration />
+
+      {/* Non-intrusive Sync Error Toast Banner */}
+      <AnimatePresence>
+        {syncError && (
+          <motion.div
+            role="alert"
+            aria-live="assertive"
+            initial={{ opacity: 0, y: -12, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="fixed right-4 top-20 z-[70] flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-2xl border border-rose-200 bg-white/95 p-3.5 text-rose-900 shadow-spatial backdrop-blur-md sm:right-6"
+          >
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+              <AlertTriangle className="h-4 w-4" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-semibold text-rose-900">
+                Sinkronisasi tertunda
+              </p>
+              <p className="mt-0.5 text-xs leading-relaxed text-rose-700">
+                {syncError}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={clearSyncError}
+              aria-label="Tutup notifikasi"
+              className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-rose-700 transition-colors hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -14,6 +14,8 @@ import type {
 } from "@repo/validation";
 
 export type ExtendedConceptState = ConceptState & {
+  paletteHexes?: string[];
+  priorities?: string[];
   referenceLinks?: string[];
 };
 
@@ -31,9 +33,13 @@ export interface HealthStatus {
 
 export interface RemoteVendorSurvey {
   id: string;
+  packageName?: string | null;
   quotedPrice?: number | null;
+  pros?: string[] | null;
+  cons?: string[] | null;
   rating?: number | null;
   notes?: string | null;
+  attachmentKeys?: string[] | null;
 }
 
 export interface RemoteVendor {
@@ -47,6 +53,7 @@ export interface RemoteVendor {
   quotedPrice?: number | null;
   rating?: number | null;
   status: VendorStatus;
+  surveyScheduledAt?: string | null;
   notes?: string | null;
   photoUrl?: string | null;
   surveys?: RemoteVendorSurvey[];
@@ -57,7 +64,9 @@ export interface RemoteConcept {
   themeTitle?: string | null;
   styleNote?: string | null;
   styleTradition?: string | null;
+  paletteHexes?: string[] | null;
   guestEstimate?: number | null;
+  priorities?: string[] | null;
   referenceLinks?: string[] | null;
 }
 
@@ -99,6 +108,11 @@ export interface GuestAiContextSummary {
   categories: string[];
   vendorsCount: number;
   themeTitle: string;
+  themePreset?: string;
+  styleTradition?: string;
+  guestEstimate?: number | null;
+  paletteHexes?: string[];
+  priorities?: string[];
 }
 
 export type AiEngineMode = "gemini" | "unconfigured" | "error";
@@ -245,15 +259,54 @@ export async function acceptWeddingInvite(
   );
 }
 
+export async function updateRemoteWeddingProfile(
+  weddingId: string,
+  input: Partial<{
+    partnerAName: string;
+    partnerBName: string;
+    targetDate: string | null;
+    city: string;
+    guestEstimate: number | null;
+  }>,
+): Promise<unknown> {
+  return requestJson(`/api/v1/weddings/${encodeURIComponent(weddingId)}`, {
+    method: "PATCH",
+    body: JSON.stringify(input),
+  });
+}
+
 export async function updateRemoteSavingGoal(
   weddingId: string,
   amount: number,
+  targetDate?: string | null,
 ): Promise<unknown> {
   return requestJson(
     `/api/v1/weddings/${encodeURIComponent(weddingId)}/savings/goal`,
     {
       method: "PATCH",
-      body: JSON.stringify({ targetAmount: amount }),
+      body: JSON.stringify({
+        targetAmount: amount,
+        ...(targetDate !== undefined ? { targetDate } : {}),
+      }),
+    },
+  );
+}
+
+export async function updateRemoteSavingEntry(
+  weddingId: string,
+  entryId: string,
+  input: Partial<{
+    amount: number;
+    source: SavingSource;
+    entryDate: string;
+    note: string;
+  }>,
+): Promise<{ entry?: SavingEntry }> {
+  return requestJson(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/savings/entries/${encodeURIComponent(entryId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
     },
   );
 }
@@ -327,10 +380,12 @@ export async function createRemoteExpense(
   weddingId: string,
   input: {
     categoryId: string;
+    vendorId?: string | null;
     title: string;
     amount: number;
     paymentType: PaymentType;
     expenseDate: string;
+    receiptKey?: string | null;
     note: string;
   },
 ): Promise<{ id?: string; expense?: Expense }> {
@@ -338,6 +393,29 @@ export async function createRemoteExpense(
     `/api/v1/weddings/${encodeURIComponent(weddingId)}/expenses`,
     {
       method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function updateRemoteExpense(
+  weddingId: string,
+  expId: string,
+  input: Partial<{
+    categoryId: string;
+    vendorId: string | null;
+    title: string;
+    amount: number;
+    paymentType: PaymentType;
+    expenseDate: string;
+    receiptKey: string | null;
+    note: string;
+  }>,
+): Promise<{ expense?: Expense }> {
+  return requestJson(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/expenses/${encodeURIComponent(expId)}`,
+    {
+      method: "PATCH",
       body: JSON.stringify(input),
     },
   );
@@ -359,8 +437,10 @@ export async function createRemoteVendor(
     categoryId?: string | null;
     name: string;
     city: string;
+    contact?: string;
     initialEstimate: number | null;
     status: VendorStatus;
+    surveyScheduledAt?: string | null;
   },
 ): Promise<{ id?: string; vendor?: RemoteVendor }> {
   return requestJson(
@@ -382,12 +462,35 @@ export async function updateRemoteVendor(
     contact: string;
     initialEstimate: number | null;
     status: VendorStatus;
+    surveyScheduledAt: string | null;
   }>,
 ): Promise<unknown> {
   return requestJson(
     `/api/v1/weddings/${encodeURIComponent(weddingId)}/vendors/${encodeURIComponent(vendorId)}`,
     {
       method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function createRemoteVendorSurvey(
+  weddingId: string,
+  vendorId: string,
+  input: {
+    packageName?: string;
+    quotedPrice?: number | null;
+    pros?: string[];
+    cons?: string[];
+    rating: number;
+    notes?: string;
+    attachmentKeys?: string[];
+  },
+): Promise<unknown> {
+  return requestJson(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/vendors/${encodeURIComponent(vendorId)}/surveys`,
+    {
+      method: "POST",
       body: JSON.stringify(input),
     },
   );
@@ -411,9 +514,11 @@ export async function updateRemoteConcept(
   if (input.themePreset !== undefined) payload.themePreset = input.themePreset;
   if (input.themeTitle !== undefined) payload.themeTitle = input.themeTitle;
   if (input.styleNote !== undefined) payload.styleTradition = input.styleNote;
+  if (input.paletteHexes !== undefined) payload.paletteHexes = input.paletteHexes;
   if (input.guestEstimate !== undefined) {
     payload.guestEstimate = input.guestEstimate;
   }
+  if (input.priorities !== undefined) payload.priorities = input.priorities;
   if (input.referenceLinks !== undefined) {
     payload.referenceLinks = input.referenceLinks;
   }
@@ -423,6 +528,30 @@ export async function updateRemoteConcept(
     {
       method: "PATCH",
       body: JSON.stringify(payload),
+    },
+  );
+}
+
+export interface ParsedReceiptPayload {
+  title: string;
+  amount: number;
+  expenseDate: string;
+  categoryName: string;
+  paymentType: PaymentType;
+  note: string;
+}
+
+export async function parseReceiptWithAi(body: {
+  base64Data: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+  categories: string[];
+}): Promise<{ ok: true; data: ParsedReceiptPayload }> {
+  return requestJson<{ ok: true; data: ParsedReceiptPayload }>(
+    "/api/v1/ai/parse-receipt",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      timeoutMs: 25_000,
     },
   );
 }

@@ -19,6 +19,11 @@ export interface AiContextSummary {
   categories: string[];
   vendorsCount: number;
   themeTitle: string;
+  themePreset?: string;
+  styleTradition?: string;
+  guestEstimate?: number | null;
+  paletteHexes?: string[];
+  priorities?: string[];
 }
 
 export interface AiChatHistoryItem {
@@ -219,6 +224,108 @@ function summarizeDraftInIndonesian(draft: AiActionDraft): string {
       return `Saya sudah menyiapkan draf vendor "${draft.payload.name}" (${draft.payload.category}). Silakan cek kartu preview untuk menyimpan.`;
     case "update_concept":
       return "Saya sudah menyiapkan draf pembaruan konsep pernikahan. Silakan tinjau kartu preview lalu klik Konfirmasi jika sesuai.";
+  }
+}
+
+export interface ParsedReceiptData {
+  title: string;
+  amount: number;
+  expenseDate: string;
+  categoryName: string;
+  paymentType: "dp" | "termin" | "lunas" | "harian";
+  note: string;
+}
+
+export async function parseWeddingReceiptWithGemini(params: {
+  base64Data: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+  categories: string[];
+}): Promise<{ ok: true; data: ParsedReceiptData } | { ok: false; error: string }> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) {
+    return { ok: false, error: "GEMINI_API_KEY belum aktif di server." };
+  }
+
+  try {
+    const ai = new GoogleGenAI({ apiKey });
+    const model = process.env.GEMINI_MODEL?.trim() || "gemini-3.5-flash-lite";
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const catList =
+      params.categories.length > 0
+        ? params.categories.join(", ")
+        : "Venue, Katering, Dekorasi, MUA & Busana, Dokumentasi, Lain-lain";
+
+    const response = await ai.models.generateContent({
+      model,
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              inlineData: {
+                mimeType: params.mimeType,
+                data: params.base64Data,
+              },
+            },
+            {
+              text: [
+                "Ekstrak informasi bukti pembayaran/nota pernikahan dari dokumen ini menjadi JSON murni (tanpa markdown code block).",
+                `Tanggal default jika tidak terbaca: ${todayIso}.`,
+                `Pilih categoryName PALING COCOK dari daftar berikut: ${catList}.`,
+                `paymentType harus salah satu dari: "dp", "termin", "lunas", "harian".`,
+                "amount harus bilangan bulat Rupiah (> 0) tanpa titik/koma.",
+                'Format JSON persis: {"title":"...","amount":1000000,"expenseDate":"YYYY-MM-DD","categoryName":"...","paymentType":"dp","note":"..."}',
+              ].join("\n"),
+            },
+          ],
+        },
+      ],
+      config: {
+        temperature: 0.1,
+        responseMimeType: "application/json",
+      },
+    });
+
+    const rawText = response.text?.trim() ?? "";
+    const cleaned = rawText.replace(/^```(?:json)?/i, "").replace(/```$/i, "").trim();
+    const parsed = JSON.parse(cleaned) as Partial<ParsedReceiptData>;
+
+    const amount = Math.round(Number(parsed.amount ?? 0));
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return {
+        ok: false,
+        error: "Nominal Rupiah pada nota tidak terbaca jelas. Silakan isi manual.",
+      };
+    }
+
+    const validPaymentTypes = new Set(["dp", "termin", "lunas", "harian"]);
+    const paymentType =
+      typeof parsed.paymentType === "string" && validPaymentTypes.has(parsed.paymentType)
+        ? (parsed.paymentType as ParsedReceiptData["paymentType"])
+        : "dp";
+
+    const rawDate =
+      typeof parsed.expenseDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(parsed.expenseDate)
+        ? parsed.expenseDate.slice(0, 10)
+        : todayIso;
+
+    return {
+      ok: true,
+      data: {
+        title: String(parsed.title || "Pembayaran Pernikahan").trim().slice(0, 140),
+        amount,
+        expenseDate: rawDate,
+        categoryName: String(parsed.categoryName || params.categories[0] || "Lain-lain").trim().slice(0, 80),
+        paymentType,
+        note: String(parsed.note || "").trim().slice(0, 300),
+      },
+    };
+  } catch (err) {
+    console.error("[ai:parse-receipt]", err instanceof Error ? err.name : "UnknownError");
+    return {
+      ok: false,
+      error: "Gagal membaca nota otomatis. Kamu tetap bisa mengisi manual dengan mudah.",
+    };
   }
 }
 

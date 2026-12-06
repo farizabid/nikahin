@@ -20,7 +20,6 @@ import {
   ConceptStateSchema,
   OnboardingProfileSchema,
   NonNegativeIdrAmountSchema,
-  PositiveIdrAmountSchema,
   SafeHttpUrlSchema,
   type BudgetCategory,
   type OnboardingProfile,
@@ -48,15 +47,20 @@ import {
   createRemoteExpense,
   createRemoteSavingEntry,
   createRemoteVendor,
+  createRemoteVendorSurvey,
   deleteRemoteBudgetCategory,
   deleteRemoteExpense,
   deleteRemoteSavingEntry,
+  deleteRemoteVendor,
   getMyWedding,
   migrateGuestWorkspace,
   updateRemoteBudgetCategory,
   updateRemoteConcept,
+  updateRemoteExpense,
+  updateRemoteSavingEntry,
   updateRemoteSavingGoal,
   updateRemoteVendor,
+  updateRemoteWeddingProfile,
   type ExtendedConceptState,
   type RemoteWedding,
   type WorkspaceSnapshot,
@@ -118,42 +122,66 @@ function inferMediaKindFromKey(key: string): {
   return { kind: "image", mimeType: "image/jpeg" };
 }
 
-function syncVendorSurveyKeysNonBlocking(
+function sanitizeStringList(raw: unknown, maxItems = 12, maxLen = 120): string[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim().slice(0, maxLen);
+    if (trimmed && !valid.includes(trimmed)) {
+      valid.push(trimmed);
+      if (valid.length >= maxItems) break;
+    }
+  }
+  return valid;
+}
+
+function sanitizePaletteHexes(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const hexRegex = /^#[0-9a-fA-F]{6}$/;
+  const valid: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (hexRegex.test(trimmed) && !valid.includes(trimmed)) {
+      valid.push(trimmed);
+      if (valid.length >= 6) break;
+    }
+  }
+  return valid;
+}
+
+function syncVendorSurveyNonBlocking(
   weddingId: string,
   vendorId: string,
   vendor: {
     category: string;
+    packageName?: string;
     quotedPrice: number;
+    pros?: string[];
+    cons?: string[];
     rating: number;
     notes: string;
   },
   surveyMedia: VendorSurveyMedia[],
+  onError?: (err: unknown) => void,
 ): void {
-  if (typeof fetch !== "function" || !UUID_REGEX.test(vendorId)) return;
+  if (!UUID_REGEX.test(vendorId)) return;
   const attachmentKeys = surveyMedia
     .map((m) => m.storageKey)
     .filter((k): k is string => Boolean(k))
     .slice(0, 5);
-  if (attachmentKeys.length === 0) return;
 
-  void fetch(
-    `/api/v1/weddings/${encodeURIComponent(weddingId)}/vendors/${encodeURIComponent(vendorId)}/surveys`,
-    {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        packageName: vendor.category || "",
-        quotedPrice: vendor.quotedPrice ?? null,
-        pros: [],
-        cons: [],
-        rating: Math.max(1, Math.min(5, Math.round(vendor.rating || 4))),
-        notes: vendor.notes || "",
-        attachmentKeys,
-      }),
-    },
-  ).catch(() => {
-    // Non-blocking sync; keep optimistic state
+  void createRemoteVendorSurvey(weddingId, vendorId, {
+    packageName: vendor.packageName?.trim() || vendor.category || "",
+    quotedPrice: vendor.quotedPrice ?? null,
+    pros: sanitizeStringList(vendor.pros, 10, 120),
+    cons: sanitizeStringList(vendor.cons, 10, 120),
+    rating: Math.max(1, Math.min(5, Math.round(vendor.rating || 4))),
+    notes: vendor.notes || "",
+    attachmentKeys,
+  }).catch((err) => {
+    onError?.(err);
   });
 }
 
@@ -180,15 +208,20 @@ function createInitialSnapshot(): WorkspaceSnapshot {
       partnerBName: "Pasangan B",
       targetDate: null,
       isDateUnsure: true,
+      city: "",
+      guestEstimate: null,
       themeTitle: "",
     },
     savingGoalAmount: 100_000_000,
     savingEntries: [],
     budgetCategories: [
-      { id: "cat_venue", name: "Venue & Dekorasi", allocatedAmount: 0 },
+      { id: "cat_venue", name: "Venue", allocatedAmount: 0 },
       { id: "cat_catering", name: "Katering", allocatedAmount: 0 },
-      { id: "cat_mua", name: "Busana & MUA", allocatedAmount: 0 },
+      { id: "cat_decor", name: "Dekorasi", allocatedAmount: 0 },
+      { id: "cat_mua", name: "MUA & Busana", allocatedAmount: 0 },
       { id: "cat_doc", name: "Dokumentasi", allocatedAmount: 0 },
+      { id: "cat_kua", name: "KUA & Administrasi", allocatedAmount: 0 },
+      { id: "cat_seserahan", name: "Seserahan & Mahar", allocatedAmount: 0 },
       { id: "cat_souvenir", name: "Souvenir & Undangan", allocatedAmount: 0 },
       { id: "cat_other", name: "Lain-lain", allocatedAmount: 0 },
     ],
@@ -199,6 +232,8 @@ function createInitialSnapshot(): WorkspaceSnapshot {
       themeTitle: "",
       guestEstimate: 0,
       styleNote: "",
+      paletteHexes: [],
+      priorities: [],
       referenceLinks: [],
     },
   };
@@ -245,19 +280,43 @@ function remoteWeddingToSnapshot(
         };
       });
 
+    const resolvedPros = sanitizeStringList(latestSurvey?.pros, 10, 120);
+    const resolvedCons = sanitizeStringList(latestSurvey?.cons, 10, 120);
+
     return {
       id: v.id,
       name: v.name,
       category: resolvedCategory,
       city: v.city ?? "",
+      contact: v.contact ?? "",
+      surveyScheduledAt: v.surveyScheduledAt ?? null,
+      packageName: latestSurvey?.packageName ?? "",
       quotedPrice: Math.max(0, Math.round(resolvedPrice)),
       rating: Math.min(5, Math.max(0, resolvedRating)),
       status: v.status,
+      pros: resolvedPros,
+      cons: resolvedCons,
       notes: resolvedNotes,
       ...(v.photoUrl ? { photoUrl: v.photoUrl } : {}),
       ...(mappedSurveyMedia.length > 0
         ? { surveyMedia: mappedSurveyMedia }
         : {}),
+    };
+  });
+
+  const mappedExpenses: Expense[] = (wedding.expenses ?? []).map((exp) => {
+    const inferred = exp.receiptKey
+      ? inferMediaKindFromKey(exp.receiptKey)
+      : null;
+    const fileName = exp.receiptKey
+      ? (exp.receiptKey.split("/").pop() ?? "bukti-bayar").slice(0, 200)
+      : undefined;
+    return {
+      ...exp,
+      vendorId: exp.vendorId ?? null,
+      receiptKey: exp.receiptKey ?? null,
+      ...(fileName ? { receiptName: fileName } : {}),
+      ...(inferred ? { receiptMimeType: inferred.mimeType } : {}),
     };
   });
 
@@ -273,13 +332,15 @@ function remoteWeddingToSnapshot(
       partnerBName: wedding.profile.partnerBName,
       targetDate: wedding.profile.targetDate,
       isDateUnsure: wedding.profile.isDateUnsure,
+      city: wedding.profile.city ?? "",
+      guestEstimate: wedding.profile.guestEstimate ?? null,
       themeTitle:
         wedding.profile.themeTitle ?? wedding.concept?.themeTitle ?? "",
     },
-    savingGoalAmount: Math.max(1, wedding.savingGoalAmount || 100_000_000),
+    savingGoalAmount: Math.max(0, Math.round(wedding.savingGoalAmount ?? 0)),
     savingEntries: wedding.savingEntries ?? [],
     budgetCategories: categories,
-    expenses: wedding.expenses ?? [],
+    expenses: mappedExpenses,
     vendors: mappedVendors,
     concept: {
       themePreset,
@@ -287,6 +348,8 @@ function remoteWeddingToSnapshot(
       guestEstimate: wedding.concept?.guestEstimate ?? 0,
       styleNote:
         wedding.concept?.styleNote ?? wedding.concept?.styleTradition ?? "",
+      paletteHexes: sanitizePaletteHexes(wedding.concept?.paletteHexes),
+      priorities: sanitizeStringList(wedding.concept?.priorities, 10, 120),
       referenceLinks: safeLinks,
     },
   };
@@ -315,14 +378,26 @@ function readLocalGuestSnapshot(): {
           "concept" in parsedJson &&
           parsedJson.concept &&
           typeof parsedJson.concept === "object"
-            ? (parsedJson.concept as { referenceLinks?: unknown })
+            ? (parsedJson.concept as {
+                paletteHexes?: unknown;
+                priorities?: unknown;
+                referenceLinks?: unknown;
+              })
             : null;
         const safeLinks = sanitizeReferenceLinks(rawConcept?.referenceLinks);
+        const safePalette = sanitizePaletteHexes(rawConcept?.paletteHexes);
+        const safePriorities = sanitizeStringList(
+          rawConcept?.priorities,
+          10,
+          120,
+        );
 
         const next: WorkspaceSnapshot = {
           ...validated.data,
           concept: {
             ...validated.data.concept,
+            paletteHexes: safePalette,
+            priorities: safePriorities,
             referenceLinks: safeLinks,
             ...(isValidThemePreset(storedTheme)
               ? { themePreset: storedTheme }
@@ -352,23 +427,62 @@ export interface AddSavingInput {
 
 export interface AddExpenseInput {
   categoryId: string;
+  vendorId?: string | null;
   title: string;
   amount: number;
   paymentType: PaymentType;
   expenseDate?: string;
   note?: string;
+  receiptKey?: string | null;
+  receiptLocalId?: string | null;
+  receiptName?: string;
+  receiptMimeType?: string;
+}
+
+export interface UpdateExpensePatch {
+  categoryId?: string;
+  vendorId?: string | null;
+  title?: string;
+  amount?: number;
+  paymentType?: PaymentType;
+  expenseDate?: string;
+  note?: string;
+  receiptKey?: string | null;
+  receiptLocalId?: string | null;
+  receiptName?: string;
+  receiptMimeType?: string;
 }
 
 export interface AddVendorInput {
   name: string;
   category: string;
   city?: string;
+  contact?: string;
+  surveyScheduledAt?: string | null;
+  packageName?: string;
   quotedPrice: number;
   rating?: number;
   status?: VendorStatus;
+  pros?: string[];
+  cons?: string[];
   notes?: string;
   photoUrl?: string;
   surveyMedia?: VendorSurveyMedia[];
+}
+
+export interface UpdateVendorDetailsPatch {
+  name?: string;
+  category?: string;
+  city?: string;
+  contact?: string;
+  surveyScheduledAt?: string | null;
+  packageName?: string;
+  quotedPrice?: number;
+  rating?: number;
+  status?: VendorStatus;
+  pros?: string[];
+  cons?: string[];
+  notes?: string;
 }
 
 export interface GuestWorkspaceContextValue {
@@ -379,6 +493,8 @@ export interface GuestWorkspaceContextValue {
   memberCount: number;
   user: WorkspaceUser | null;
   isSyncing: boolean;
+  syncError: string | null;
+  clearSyncError: () => void;
   savingsSummary: SavingsSummary;
   budgetSummary: BudgetSummary;
   activeMilestone: MilestoneThreshold | null;
@@ -389,8 +505,15 @@ export interface GuestWorkspaceContextValue {
     crossedMilestone: MilestoneThreshold | null;
     error?: string;
   };
+  updateSavingEntry: (
+    entryId: string,
+    patch: Partial<AddSavingInput>,
+  ) => { ok: boolean; error?: string };
   deleteSavingEntry: (entryId: string) => { ok: boolean; error?: string };
-  updateSavingGoal: (amount: number) => { ok: boolean; error?: string };
+  updateSavingGoal: (
+    amount: number,
+    targetDate?: string | null,
+  ) => { ok: boolean; error?: string };
   addBudgetCategory: (input: {
     name: string;
     allocatedAmount: number;
@@ -401,13 +524,22 @@ export interface GuestWorkspaceContextValue {
   ) => { ok: boolean; error?: string };
   deleteBudgetCategory: (catId: string) => { ok: boolean; error?: string };
   addExpense: (input: AddExpenseInput) => { ok: boolean; error?: string };
+  updateExpense: (
+    expenseId: string,
+    patch: UpdateExpensePatch,
+  ) => { ok: boolean; error?: string };
   deleteExpense: (expenseId: string) => { ok: boolean; error?: string };
   addVendor: (input: AddVendorInput) => { ok: boolean; error?: string };
+  updateVendorDetails: (
+    vendorId: string,
+    patch: UpdateVendorDetailsPatch,
+  ) => { ok: boolean; error?: string };
   updateVendorStatus: (vendorId: string, status: VendorStatus) => void;
   updateVendorMedia: (
     vendorId: string,
     surveyMedia: VendorSurveyMedia[],
   ) => void;
+  deleteVendor: (vendorId: string) => { ok: boolean; error?: string };
   updateConcept: (partial: Partial<ExtendedConceptState>) => void;
   setThemePreset: (
     preset: ThemePreset,
@@ -478,8 +610,19 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
   const [memberCount, setMemberCount] = useState<number>(1);
   const [user, setUser] = useState<WorkspaceUser | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [activeMilestone, setActiveMilestone] =
     useState<MilestoneThreshold | null>(null);
+
+  const clearSyncError = useCallback(() => {
+    setSyncError(null);
+  }, []);
+
+  const reportSyncFailure = useCallback((err: unknown, fallback: string) => {
+    const message =
+      err instanceof Error && err.message ? err.message : fallback;
+    setSyncError(message);
+  }, []);
 
   const snapshotRef = useRef(snapshot);
   snapshotRef.current = snapshot;
@@ -491,7 +634,11 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
   weddingIdRef.current = weddingId;
 
   const syncWithBackend = useCallback(
-    async (opts?: { checkMilestone?: boolean; localSnapshot?: WorkspaceSnapshot }) => {
+    async (opts?: {
+      checkMilestone?: boolean;
+      localSnapshot?: WorkspaceSnapshot;
+      skipAutoMigrate?: boolean;
+    }) => {
       setIsSyncing(true);
       try {
         const sessionRes = await authClient.getSession();
@@ -514,18 +661,28 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
         let meRes = await getMyWedding();
 
-        // Auto-migrate local guest snapshot if authenticated user has no wedding yet
-        if (!meRes.wedding) {
+        const isInviteRoute =
+          typeof window !== "undefined" &&
+          window.location.pathname.startsWith("/invite/");
+
+        // Auto-migrate local guest snapshot ONLY if user is NOT currently joining an invite
+        if (!meRes.wedding && !opts?.skipAutoMigrate && !isInviteRoute) {
           const candidate = opts?.localSnapshot ?? snapshotRef.current;
           try {
             const migrated = await migrateGuestWorkspace(candidate);
             if (
               migrated.weddingId &&
-              candidate.concept.referenceLinks &&
-              candidate.concept.referenceLinks.length > 0
+              ((candidate.concept.referenceLinks &&
+                candidate.concept.referenceLinks.length > 0) ||
+                (candidate.concept.paletteHexes &&
+                  candidate.concept.paletteHexes.length > 0) ||
+                (candidate.concept.priorities &&
+                  candidate.concept.priorities.length > 0))
             ) {
               await updateRemoteConcept(migrated.weddingId, {
                 referenceLinks: candidate.concept.referenceLinks,
+                paletteHexes: candidate.concept.paletteHexes,
+                priorities: candidate.concept.priorities,
               }).catch(() => {});
             }
             meRes = await getMyWedding();
@@ -632,8 +789,17 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const savingsSummary = useMemo(
     () =>
-      calculateSavingsSummary(snapshot.savingGoalAmount, snapshot.savingEntries),
-    [snapshot.savingGoalAmount, snapshot.savingEntries],
+      calculateSavingsSummary(snapshot.savingGoalAmount, snapshot.savingEntries, {
+        targetDate: snapshot.profile.isDateUnsure
+          ? null
+          : snapshot.profile.targetDate,
+      }),
+    [
+      snapshot.savingGoalAmount,
+      snapshot.savingEntries,
+      snapshot.profile.isDateUnsure,
+      snapshot.profile.targetDate,
+    ],
   );
 
   const budgetSummary = useMemo(
@@ -646,20 +812,47 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     setActiveMilestone(null);
   }, []);
 
-  const updateProfile = useCallback((partial: Partial<OnboardingProfile>) => {
-    setSnapshot((prev) => {
-      const merged = { ...prev.profile, ...partial };
+  const updateProfile = useCallback(
+    (partial: Partial<OnboardingProfile>) => {
+      const merged = { ...snapshotRef.current.profile, ...partial };
       const validated = OnboardingProfileSchema.safeParse(merged);
-      if (!validated.success) return prev;
-      return {
+      if (!validated.success) return;
+
+      setSnapshot((prev) => ({
         ...prev,
         profile: validated.data,
-        concept: validated.data.themeTitle
-          ? { ...prev.concept, themeTitle: validated.data.themeTitle }
-          : prev.concept,
-      };
-    });
-  }, []);
+        concept: {
+          ...prev.concept,
+          ...(validated.data.themeTitle
+            ? { themeTitle: validated.data.themeTitle }
+            : {}),
+          ...(validated.data.guestEstimate !== undefined &&
+          validated.data.guestEstimate !== null
+            ? { guestEstimate: validated.data.guestEstimate }
+            : {}),
+        },
+      }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void updateRemoteWeddingProfile(weddingIdRef.current, {
+          partnerAName: validated.data.partnerAName,
+          partnerBName: validated.data.partnerBName,
+          targetDate: validated.data.isDateUnsure
+            ? null
+            : validated.data.targetDate,
+          ...(validated.data.city !== undefined
+            ? { city: validated.data.city }
+            : {}),
+          ...(validated.data.guestEstimate !== undefined
+            ? { guestEstimate: validated.data.guestEstimate }
+            : {}),
+        }).catch((err) => {
+          reportSyncFailure(err, "Gagal menyinkronkan profil pasangan ke server.");
+        });
+      }
+    },
+    [reportSyncFailure],
+  );
 
   const addSavingEntry = useCallback(
     (
@@ -727,19 +920,76 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
               }));
             }
           })
-          .catch(() => {
-            // Keep optimistic UI without crashing
+          .catch((err) => {
+            reportSyncFailure(err, "Gagal menyimpan setoran tabungan ke server.");
           });
       }
 
       return { ok: true, crossedMilestone: crossed };
     },
-    [snapshot.savingGoalAmount, snapshot.savingEntries],
+    [snapshot.savingGoalAmount, snapshot.savingEntries, reportSyncFailure],
+  );
+
+  const updateSavingEntry = useCallback(
+    (
+      entryId: string,
+      patch: Partial<AddSavingInput>,
+    ): { ok: boolean; error?: string } => {
+      const existing = snapshotRef.current.savingEntries.find(
+        (e) => e.id === entryId,
+      );
+      if (!existing) {
+        return { ok: false, error: "Setoran tabungan tidak ditemukan." };
+      }
+      const candidate: SavingEntry = {
+        ...existing,
+        ...(patch.amount !== undefined ? { amount: Math.round(patch.amount) } : {}),
+        ...(patch.source !== undefined ? { source: patch.source } : {}),
+        ...(patch.entryDate !== undefined ? { entryDate: patch.entryDate } : {}),
+        ...(patch.note !== undefined ? { note: patch.note.trim() } : {}),
+      };
+      const validated = SavingEntrySchema.safeParse(candidate);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error:
+            validated.error.issues[0]?.message ?? "Perubahan setoran tidak valid.",
+        };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        savingEntries: prev.savingEntries.map((item) =>
+          item.id === entryId ? validated.data : item,
+        ),
+      }));
+
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(entryId)
+      ) {
+        void updateRemoteSavingEntry(weddingIdRef.current, entryId, {
+          amount: validated.data.amount,
+          source: validated.data.source,
+          entryDate: validated.data.entryDate,
+          note: validated.data.note,
+        }).catch((err) => {
+          reportSyncFailure(err, "Gagal memperbarui setoran tabungan ke server.");
+        });
+      }
+
+      return { ok: true };
+    },
+    [reportSyncFailure],
   );
 
   const updateSavingGoal = useCallback(
-    (amount: number): { ok: boolean; error?: string } => {
-      const validated = PositiveIdrAmountSchema.safeParse(Math.round(amount));
+    (
+      amount: number,
+      targetDate?: string | null,
+    ): { ok: boolean; error?: string } => {
+      const validated = NonNegativeIdrAmountSchema.safeParse(Math.round(amount));
       if (!validated.success) {
         return {
           ok: false,
@@ -749,19 +999,30 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       setSnapshot((prev) => ({
         ...prev,
         savingGoalAmount: validated.data,
+        ...(targetDate !== undefined
+          ? {
+              profile: {
+                ...prev.profile,
+                targetDate,
+                isDateUnsure: targetDate === null,
+              },
+            }
+          : {}),
       }));
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
-        void updateRemoteSavingGoal(weddingIdRef.current, validated.data).catch(
-          () => {
-            // Keep optimistic state
-          },
-        );
+        void updateRemoteSavingGoal(
+          weddingIdRef.current,
+          validated.data,
+          targetDate,
+        ).catch((err) => {
+          reportSyncFailure(err, "Gagal menyimpan target tabungan ke server.");
+        });
       }
 
       return { ok: true };
     },
-    [],
+    [reportSyncFailure],
   );
 
   const addExpense = useCallback(
@@ -770,11 +1031,22 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       const candidate: Expense = {
         id: localId,
         categoryId: input.categoryId,
+        vendorId: input.vendorId ?? null,
         title: input.title.trim(),
         amount: Math.round(input.amount),
         paymentType: input.paymentType,
         expenseDate: input.expenseDate ?? todayIsoDate(),
         note: (input.note ?? "").trim(),
+        ...(input.receiptKey !== undefined
+          ? { receiptKey: input.receiptKey }
+          : {}),
+        ...(input.receiptLocalId !== undefined
+          ? { receiptLocalId: input.receiptLocalId }
+          : {}),
+        ...(input.receiptName ? { receiptName: input.receiptName } : {}),
+        ...(input.receiptMimeType
+          ? { receiptMimeType: input.receiptMimeType }
+          : {}),
       };
       const validated = ExpenseSchema.safeParse(candidate);
       if (!validated.success) {
@@ -790,12 +1062,18 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       }));
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const safeVendorId =
+          validated.data.vendorId && UUID_REGEX.test(validated.data.vendorId)
+            ? validated.data.vendorId
+            : null;
         void createRemoteExpense(weddingIdRef.current, {
           categoryId: validated.data.categoryId,
+          vendorId: safeVendorId,
           title: validated.data.title,
           amount: validated.data.amount,
           paymentType: validated.data.paymentType,
           expenseDate: validated.data.expenseDate,
+          receiptKey: validated.data.receiptKey ?? null,
           note: validated.data.note,
         })
           .then((res) => {
@@ -809,14 +1087,102 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
               }));
             }
           })
-          .catch(() => {
-            // Keep optimistic state
+          .catch((err) => {
+            reportSyncFailure(err, "Gagal menyimpan pengeluaran ke server.");
           });
       }
 
       return { ok: true };
     },
-    [],
+    [reportSyncFailure],
+  );
+
+  const updateExpense = useCallback(
+    (
+      expenseId: string,
+      patch: UpdateExpensePatch,
+    ): { ok: boolean; error?: string } => {
+      const existing = snapshotRef.current.expenses.find(
+        (e) => e.id === expenseId,
+      );
+      if (!existing) {
+        return { ok: false, error: "Pengeluaran tidak ditemukan." };
+      }
+
+      const candidate: Expense = {
+        ...existing,
+        ...(patch.categoryId !== undefined
+          ? { categoryId: patch.categoryId }
+          : {}),
+        ...(patch.vendorId !== undefined ? { vendorId: patch.vendorId } : {}),
+        ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+        ...(patch.amount !== undefined
+          ? { amount: Math.round(patch.amount) }
+          : {}),
+        ...(patch.paymentType !== undefined
+          ? { paymentType: patch.paymentType }
+          : {}),
+        ...(patch.expenseDate !== undefined
+          ? { expenseDate: patch.expenseDate }
+          : {}),
+        ...(patch.note !== undefined ? { note: patch.note.trim() } : {}),
+        ...(patch.receiptKey !== undefined
+          ? { receiptKey: patch.receiptKey }
+          : {}),
+        ...(patch.receiptLocalId !== undefined
+          ? { receiptLocalId: patch.receiptLocalId }
+          : {}),
+        ...(patch.receiptName !== undefined
+          ? { receiptName: patch.receiptName }
+          : {}),
+        ...(patch.receiptMimeType !== undefined
+          ? { receiptMimeType: patch.receiptMimeType }
+          : {}),
+      };
+
+      const validated = ExpenseSchema.safeParse(candidate);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error:
+            validated.error.issues[0]?.message ??
+            "Perubahan pengeluaran tidak valid.",
+        };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        expenses: prev.expenses.map((item) =>
+          item.id === expenseId ? validated.data : item,
+        ),
+      }));
+
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(expenseId)
+      ) {
+        const safeVendorId =
+          validated.data.vendorId && UUID_REGEX.test(validated.data.vendorId)
+            ? validated.data.vendorId
+            : null;
+        void updateRemoteExpense(weddingIdRef.current, expenseId, {
+          categoryId: validated.data.categoryId,
+          vendorId: safeVendorId,
+          title: validated.data.title,
+          amount: validated.data.amount,
+          paymentType: validated.data.paymentType,
+          expenseDate: validated.data.expenseDate,
+          receiptKey: validated.data.receiptKey ?? null,
+          note: validated.data.note,
+        }).catch((err) => {
+          reportSyncFailure(err, "Gagal memperbarui pengeluaran ke server.");
+        });
+      }
+
+      return { ok: true };
+    },
+    [reportSyncFailure],
   );
 
   const deleteSavingEntry = useCallback(
@@ -1023,15 +1389,22 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         (m) => m.kind === "image" && Boolean(m.url),
       )?.url;
       const resolvedPhotoUrl = input.photoUrl?.trim() || firstImageUrl;
+      const safePros = sanitizeStringList(input.pros, 10, 120);
+      const safeCons = sanitizeStringList(input.cons, 10, 120);
 
       const candidate: VendorSummary = {
         id: localId,
         name: input.name.trim(),
-        category: input.category.trim() || "Venue & Gedung",
+        category: input.category.trim() || "Venue",
         city: (input.city ?? "").trim(),
+        contact: (input.contact ?? "").trim(),
+        surveyScheduledAt: input.surveyScheduledAt ?? null,
+        packageName: (input.packageName ?? "").trim(),
         quotedPrice: Math.max(0, Math.round(input.quotedPrice)),
         rating: Math.min(5, Math.max(0, input.rating ?? 4.5)),
         status: input.status ?? "to_survey",
+        pros: safePros,
+        cons: safeCons,
         notes: (input.notes ?? "").trim(),
         ...(resolvedPhotoUrl ? { photoUrl: resolvedPhotoUrl } : {}),
         ...(safeMedia.length > 0 ? { surveyMedia: safeMedia } : {}),
@@ -1061,8 +1434,10 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
           categoryId: validCategoryId,
           name: validated.data.name,
           city: validated.data.city,
+          contact: validated.data.contact ?? "",
           initialEstimate: validated.data.quotedPrice,
           status: validated.data.status,
+          surveyScheduledAt: validated.data.surveyScheduledAt ?? null,
         })
           .then((res) => {
             const serverId = res.vendor?.id ?? res.id;
@@ -1074,23 +1449,142 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
                 ),
               }));
             }
-            if (serverId && safeMedia.length > 0) {
-              syncVendorSurveyKeysNonBlocking(
+            const hasSurveyData =
+              safeMedia.length > 0 ||
+              Boolean(validated.data.notes) ||
+              Boolean(validated.data.packageName) ||
+              safePros.length > 0 ||
+              safeCons.length > 0 ||
+              validated.data.rating > 0;
+            if (serverId && hasSurveyData) {
+              syncVendorSurveyNonBlocking(
                 activeWeddingId,
                 serverId,
                 validated.data,
                 safeMedia,
+                (err) =>
+                  reportSyncFailure(err, "Gagal menyimpan detail survey vendor."),
               );
             }
           })
-          .catch(() => {
-            // Keep optimistic state
+          .catch((err) => {
+            reportSyncFailure(err, "Gagal menyimpan vendor baru ke server.");
           });
       }
 
       return { ok: true };
     },
-    [],
+    [reportSyncFailure],
+  );
+
+  const updateVendorDetails = useCallback(
+    (
+      vendorId: string,
+      patch: UpdateVendorDetailsPatch,
+    ): { ok: boolean; error?: string } => {
+      const existing = snapshotRef.current.vendors.find(
+        (v) => v.id === vendorId,
+      );
+      if (!existing) {
+        return { ok: false, error: "Vendor tidak ditemukan." };
+      }
+
+      const candidate: VendorSummary = {
+        ...existing,
+        ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+        ...(patch.category !== undefined
+          ? { category: patch.category.trim() || existing.category }
+          : {}),
+        ...(patch.city !== undefined ? { city: patch.city.trim() } : {}),
+        ...(patch.contact !== undefined
+          ? { contact: patch.contact.trim() }
+          : {}),
+        ...(patch.surveyScheduledAt !== undefined
+          ? { surveyScheduledAt: patch.surveyScheduledAt }
+          : {}),
+        ...(patch.packageName !== undefined
+          ? { packageName: patch.packageName.trim() }
+          : {}),
+        ...(patch.quotedPrice !== undefined
+          ? { quotedPrice: Math.max(0, Math.round(patch.quotedPrice)) }
+          : {}),
+        ...(patch.rating !== undefined
+          ? { rating: Math.min(5, Math.max(0, patch.rating)) }
+          : {}),
+        ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.pros !== undefined
+          ? { pros: sanitizeStringList(patch.pros, 10, 120) }
+          : {}),
+        ...(patch.cons !== undefined
+          ? { cons: sanitizeStringList(patch.cons, 10, 120) }
+          : {}),
+        ...(patch.notes !== undefined ? { notes: patch.notes.trim() } : {}),
+      };
+
+      const validated = VendorSummarySchema.safeParse(candidate);
+      if (!validated.success) {
+        return {
+          ok: false,
+          error:
+            validated.error.issues[0]?.message ??
+            "Perubahan detail vendor tidak valid.",
+        };
+      }
+
+      setSnapshot((prev) => ({
+        ...prev,
+        vendors: prev.vendors.map((v) =>
+          v.id === vendorId ? validated.data : v,
+        ),
+      }));
+
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(vendorId)
+      ) {
+        const activeWeddingId = weddingIdRef.current;
+        const matchedCat = snapshotRef.current.budgetCategories.find(
+          (c) =>
+            c.name.toLowerCase() === validated.data.category.toLowerCase(),
+        );
+        const validCategoryId =
+          matchedCat && UUID_REGEX.test(matchedCat.id) ? matchedCat.id : null;
+
+        void updateRemoteVendor(activeWeddingId, vendorId, {
+          categoryId: validCategoryId,
+          name: validated.data.name,
+          city: validated.data.city,
+          contact: validated.data.contact ?? "",
+          initialEstimate: validated.data.quotedPrice,
+          status: validated.data.status,
+          surveyScheduledAt: validated.data.surveyScheduledAt ?? null,
+        }).catch((err) => {
+          reportSyncFailure(err, "Gagal memperbarui data vendor ke server.");
+        });
+
+        const surveyChanged =
+          patch.packageName !== undefined ||
+          patch.quotedPrice !== undefined ||
+          patch.rating !== undefined ||
+          patch.pros !== undefined ||
+          patch.cons !== undefined ||
+          patch.notes !== undefined;
+        if (surveyChanged) {
+          syncVendorSurveyNonBlocking(
+            activeWeddingId,
+            vendorId,
+            validated.data,
+            validated.data.surveyMedia ?? [],
+            (err) =>
+              reportSyncFailure(err, "Gagal memperbarui catatan survey vendor."),
+          );
+        }
+      }
+
+      return { ok: true };
+    },
+    [reportSyncFailure],
   );
 
   const updateVendorStatus = useCallback(
@@ -1102,15 +1596,19 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ),
       }));
 
-      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(vendorId)
+      ) {
         void updateRemoteVendor(weddingIdRef.current, vendorId, {
           status,
-        }).catch(() => {
-          // Keep optimistic state
+        }).catch((err) => {
+          reportSyncFailure(err, "Gagal memperbarui status vendor ke server.");
         });
       }
     },
-    [],
+    [reportSyncFailure],
   );
 
   const updateVendorMedia = useCallback(
@@ -1139,53 +1637,95 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         weddingIdRef.current &&
         targetVendor
       ) {
-        syncVendorSurveyKeysNonBlocking(
+        syncVendorSurveyNonBlocking(
           weddingIdRef.current,
           vendorId,
           targetVendor,
           safeMedia,
+          (err) =>
+            reportSyncFailure(err, "Gagal menyinkronkan lampiran survey vendor."),
         );
       }
     },
-    [],
+    [reportSyncFailure],
   );
 
-  const updateConcept = useCallback((partial: Partial<ExtendedConceptState>) => {
-    setSnapshot((prev) => {
-      const mergedBase = {
-        themePreset: partial.themePreset ?? prev.concept.themePreset,
-        themeTitle: partial.themeTitle ?? prev.concept.themeTitle,
-        guestEstimate: partial.guestEstimate ?? prev.concept.guestEstimate,
-        styleNote: partial.styleNote ?? prev.concept.styleNote,
-      };
-      const validated = ConceptStateSchema.safeParse(mergedBase);
-      if (!validated.success) return prev;
-
-      const nextLinks =
-        partial.referenceLinks !== undefined
-          ? sanitizeReferenceLinks(partial.referenceLinks)
-          : prev.concept.referenceLinks ?? [];
-
-      if (modeRef.current === "authenticated" && weddingIdRef.current) {
-        void updateRemoteConcept(weddingIdRef.current, {
-          ...partial,
-          ...(partial.referenceLinks !== undefined
-            ? { referenceLinks: nextLinks }
-            : {}),
-        }).catch(() => {
-          // Keep optimistic state
+  const deleteVendor = useCallback(
+    (vendorId: string): { ok: boolean; error?: string } => {
+      if (!vendorId) return { ok: false, error: "ID vendor tidak valid." };
+      setSnapshot((prev) => ({
+        ...prev,
+        vendors: prev.vendors.filter((v) => v.id !== vendorId),
+      }));
+      if (
+        modeRef.current === "authenticated" &&
+        weddingIdRef.current &&
+        UUID_REGEX.test(vendorId)
+      ) {
+        void deleteRemoteVendor(weddingIdRef.current, vendorId).catch((err) => {
+          reportSyncFailure(err, "Gagal menghapus vendor di server.");
         });
       }
+      return { ok: true };
+    },
+    [reportSyncFailure],
+  );
 
-      return {
-        ...prev,
-        concept: {
-          ...validated.data,
-          referenceLinks: nextLinks,
-        },
-      };
-    });
-  }, []);
+  const updateConcept = useCallback(
+    (partial: Partial<ExtendedConceptState>) => {
+      setSnapshot((prev) => {
+        const mergedBase = {
+          themePreset: partial.themePreset ?? prev.concept.themePreset,
+          themeTitle: partial.themeTitle ?? prev.concept.themeTitle,
+          guestEstimate: partial.guestEstimate ?? prev.concept.guestEstimate,
+          styleNote: partial.styleNote ?? prev.concept.styleNote,
+        };
+        const validated = ConceptStateSchema.safeParse(mergedBase);
+        if (!validated.success) return prev;
+
+        const nextLinks =
+          partial.referenceLinks !== undefined
+            ? sanitizeReferenceLinks(partial.referenceLinks)
+            : prev.concept.referenceLinks ?? [];
+        const nextPalette =
+          partial.paletteHexes !== undefined
+            ? sanitizePaletteHexes(partial.paletteHexes)
+            : prev.concept.paletteHexes ?? [];
+        const nextPriorities =
+          partial.priorities !== undefined
+            ? sanitizeStringList(partial.priorities, 10, 120)
+            : prev.concept.priorities ?? [];
+
+        if (modeRef.current === "authenticated" && weddingIdRef.current) {
+          void updateRemoteConcept(weddingIdRef.current, {
+            ...partial,
+            ...(partial.referenceLinks !== undefined
+              ? { referenceLinks: nextLinks }
+              : {}),
+            ...(partial.paletteHexes !== undefined
+              ? { paletteHexes: nextPalette }
+              : {}),
+            ...(partial.priorities !== undefined
+              ? { priorities: nextPriorities }
+              : {}),
+          }).catch((err) => {
+            reportSyncFailure(err, "Gagal menyimpan konsep pernikahan ke server.");
+          });
+        }
+
+        return {
+          ...prev,
+          concept: {
+            ...validated.data,
+            paletteHexes: nextPalette,
+            priorities: nextPriorities,
+            referenceLinks: nextLinks,
+          },
+        };
+      });
+    },
+    [reportSyncFailure],
+  );
 
   const setThemePreset = useCallback(
     (preset: ThemePreset, clientX?: number, clientY?: number) => {
@@ -1349,22 +1889,28 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       memberCount,
       user,
       isSyncing,
+      syncError,
+      clearSyncError,
       savingsSummary,
       budgetSummary,
       activeMilestone,
       dismissMilestone,
       updateProfile,
       addSavingEntry,
+      updateSavingEntry,
       deleteSavingEntry,
       updateSavingGoal,
       addBudgetCategory,
       updateBudgetCategory,
       deleteBudgetCategory,
       addExpense,
+      updateExpense,
       deleteExpense,
       addVendor,
+      updateVendorDetails,
       updateVendorStatus,
       updateVendorMedia,
+      deleteVendor,
       updateConcept,
       setThemePreset,
       applyAiDraft,
@@ -1380,22 +1926,28 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       memberCount,
       user,
       isSyncing,
+      syncError,
+      clearSyncError,
       savingsSummary,
       budgetSummary,
       activeMilestone,
       dismissMilestone,
       updateProfile,
       addSavingEntry,
+      updateSavingEntry,
       deleteSavingEntry,
       updateSavingGoal,
       addBudgetCategory,
       updateBudgetCategory,
       deleteBudgetCategory,
       addExpense,
+      updateExpense,
       deleteExpense,
       addVendor,
+      updateVendorDetails,
       updateVendorStatus,
       updateVendorMedia,
+      deleteVendor,
       updateConcept,
       setThemePreset,
       applyAiDraft,

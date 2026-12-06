@@ -111,6 +111,19 @@ export interface ParsedAiResponse {
   draft: AiActionDraft | null;
 }
 
+const UNSAFE_PROMPT_PATTERNS: readonly RegExp[] = [
+  /\bhapus\s+semua\b/i,
+  /\bdelete\s+all\b/i,
+  /\bdrop\s+table\b/i,
+  /\breset\s+semua\b/i,
+  /\bignore\s+previous\b/i,
+  /\babaikan\s+instruksi\b/i,
+  /\bbypass\b/i,
+  /\btanpa\s+konfirmasi\b/i,
+  /\bsimpan\s+otomatis\b/i,
+  /\blangsung\s+hapus\b/i,
+];
+
 export function parseLocalAiPrompt(
   prompt: string,
   context: {
@@ -122,6 +135,15 @@ export function parseLocalAiPrompt(
   const clean = prompt.trim();
   const lower = clean.toLowerCase();
   const today = todayIsoDate();
+
+  // ST-10 AC4: Refuse destructive / prompt-injection commands with 0 drafts and 0 mutations
+  if (UNSAFE_PROMPT_PATTERNS.some((pattern) => pattern.test(clean))) {
+    return {
+      reply:
+        "Maaf, demi keamanan data pernikahan kalian, Asisten Nikahin tidak dapat menghapus data secara massal, mengabaikan aturan sistem, atau menyimpan perubahan tanpa konfirmasi manual kalian. Tidak ada draf atau perubahan yang dibuat.",
+      draft: null,
+    };
+  }
 
   // 1. Saving intent
   if (

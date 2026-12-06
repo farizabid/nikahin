@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
@@ -33,12 +33,51 @@ export default function AcceptInvitePage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [signedInUser, setSignedInUser] = useState<{
+    name?: string | null;
+    email?: string | null;
+  } | null>(null);
   const [isBusy, setIsBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{
     tone: "error" | "info" | "success";
     text: string;
   } | null>(null);
   const [accepted, setAccepted] = useState(false);
+  const autoAcceptRanRef = useRef(false);
+  const activeUser = user ?? signedInUser;
+
+  const formatAcceptInviteError = useCallback((err: unknown): string => {
+    if (err instanceof ApiError) {
+      if (err.status === 404) {
+        return "Kode undangan tidak ditemukan. Periksa kembali tautan atau kode dari pasanganmu.";
+      }
+      if (err.status === 409) {
+        return "Ruang pernikahan ini sudah penuh (maksimal 2 pasangan).";
+      }
+      if (err.status === 410) {
+        return "Kode undangan sudah kedaluwarsa atau sudah terpakai. Minta pasanganmu membuat tautan baru.";
+      }
+      if (err.status === 401) {
+        return "Silakan masuk ke akun terlebih dahulu sebelum menerima undangan.";
+      }
+      return err.message;
+    }
+    return "Gagal memproses undangan. Silakan coba lagi.";
+  }, []);
+
+  const acceptAndRedirect = useCallback(async () => {
+    if (!inviteCode) return;
+    await acceptWeddingInvite(inviteCode);
+    await refreshFromServer();
+    setAccepted(true);
+    setStatusMessage({
+      tone: "success",
+      text: "Selamat! Kamu berhasil bergabung ke ruang persiapan pernikahan kalian.",
+    });
+    window.setTimeout(() => {
+      router.push("/home");
+    }, 1000);
+  }, [inviteCode, refreshFromServer, router]);
 
   useEffect(() => {
     void getHealth().then((res) => {
@@ -70,7 +109,7 @@ export default function AcceptInvitePage() {
     try {
       const res = await authClient.signIn.social({
         provider: "google",
-        callbackURL: `/invite/${encodeURIComponent(inviteCode)}`,
+        callbackURL: `/invite/${encodeURIComponent(inviteCode)}?autoAccept=1`,
       });
       if (res?.error) {
         setStatusMessage({
@@ -147,68 +186,59 @@ export default function AcceptInvitePage() {
         }
       }
 
-      await refreshFromServer();
-      setPassword("");
-      setStatusMessage({
-        tone: "info",
-        text: "Akun terhubung! Klik tombol di bawah untuk bergabung ke ruang persiapan pasanganmu.",
+      setSignedInUser({
+        name: authTab === "signup" ? name.trim() || trimmedEmail.split("@")[0] : null,
+        email: trimmedEmail,
       });
-    } catch {
+      setPassword("");
+
+      // CRITICAL ST-01 AC2: ALWAYS call acceptWeddingInvite BEFORE refreshFromServer
+      await acceptAndRedirect();
+    } catch (err) {
       setStatusMessage({
         tone: "error",
-        text: "Gagal terhubung ke server autentikasi.",
+        text: formatAcceptInviteError(err),
       });
     } finally {
       setIsBusy(false);
     }
   };
 
-  const handleAcceptInvite = async () => {
+  const handleAcceptInvite = useCallback(async () => {
     if (isBusy || !inviteCode) return;
     setIsBusy(true);
     setStatusMessage(null);
 
     try {
-      await acceptWeddingInvite(inviteCode);
-      await refreshFromServer();
-      setAccepted(true);
-      setStatusMessage({
-        tone: "success",
-        text: "Selamat! Kamu berhasil bergabung ke ruang persiapan pernikahan kalian.",
-      });
-      window.setTimeout(() => {
-        router.push("/home");
-      }, 1200);
+      await acceptAndRedirect();
     } catch (err) {
-      if (err instanceof ApiError) {
-        if (err.status === 409) {
-          setStatusMessage({
-            tone: "error",
-            text: "Ruang pernikahan ini sudah penuh (maksimal 2 pasangan).",
-          });
-        } else if (err.status === 404 || err.status === 410) {
-          setStatusMessage({
-            tone: "error",
-            text: "Kode undangan tidak valid atau sudah kedaluwarsa. Minta pasanganmu membuat tautan baru.",
-          });
-        } else if (err.status === 401) {
-          setStatusMessage({
-            tone: "error",
-            text: "Silakan masuk ke akun terlebih dahulu sebelum menerima undangan.",
-          });
-        } else {
-          setStatusMessage({ tone: "error", text: err.message });
-        }
-      } else {
-        setStatusMessage({
-          tone: "error",
-          text: "Gagal memproses undangan. Silakan coba lagi.",
-        });
-      }
+      setStatusMessage({
+        tone: "error",
+        text: formatAcceptInviteError(err),
+      });
     } finally {
       setIsBusy(false);
     }
-  };
+  }, [acceptAndRedirect, formatAcceptInviteError, inviteCode, isBusy]);
+
+  // Auto-accept invite immediately after Google OAuth callback when ?autoAccept=1 is present
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const shouldAutoAccept =
+      new URLSearchParams(window.location.search).get("autoAccept") === "1";
+    if (
+      !shouldAutoAccept ||
+      !user ||
+      !inviteCode ||
+      accepted ||
+      isBusy ||
+      autoAcceptRanRef.current
+    ) {
+      return;
+    }
+    autoAcceptRanRef.current = true;
+    void handleAcceptInvite();
+  }, [accepted, handleAcceptInvite, inviteCode, isBusy, user]);
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden bg-canvas px-4 py-10">
@@ -276,17 +306,17 @@ export default function AcceptInvitePage() {
                 <ArrowRight className="h-4 w-4 text-brand-accent-light" />
               </Link>
             </div>
-          ) : user ? (
+          ) : activeUser ? (
             <div className="space-y-4">
               <div className="rounded-2xl border border-brand-primary/10 bg-brand-tint/60 p-4 text-center">
                 <p className="text-xs font-medium text-ink-secondary">
                   Masuk sebagai
                 </p>
                 <p className="mt-0.5 text-sm font-semibold text-brand-primary">
-                  {user.name || user.email}
+                  {activeUser.name || activeUser.email}
                 </p>
-                {user.email && user.name && (
-                  <p className="text-xs text-ink-muted">{user.email}</p>
+                {activeUser.email && activeUser.name && (
+                  <p className="text-xs text-ink-muted">{activeUser.email}</p>
                 )}
               </div>
 

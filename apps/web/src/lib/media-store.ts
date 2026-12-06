@@ -288,6 +288,7 @@ export async function tryPresignedR2Upload(
   weddingId: string,
   file: File,
   mimeType: string,
+  folder: "vendor-surveys" | "receipts" = "vendor-surveys",
 ): Promise<{ storageKey: string } | null> {
   if (typeof window === "undefined" || !weddingId) return null;
   try {
@@ -298,7 +299,7 @@ export async function tryPresignedR2Upload(
         credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          folder: "vendor-surveys",
+          folder,
           fileName: file.name,
           contentType: mimeType,
           sizeBytes: file.size,

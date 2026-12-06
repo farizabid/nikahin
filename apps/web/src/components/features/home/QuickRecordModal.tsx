@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { PiggyBank, Wallet, X } from "lucide-react";
 import type { PaymentType, SavingSource } from "@repo/validation";
@@ -23,13 +23,31 @@ export function QuickRecordModal({
   const [amountRaw, setAmountRaw] = useState("5.000.000");
   const [source, setSource] = useState<SavingSource>("joint");
   const [categoryId, setCategoryId] = useState(
-    snapshot.budgetCategories[0]?.id ?? "cat_venue",
+    () => snapshot.budgetCategories[0]?.id ?? "",
   );
   const [paymentType, setPaymentType] = useState<PaymentType>("dp");
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
   const [entryDate, setEntryDate] = useState(todayIsoDate());
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (snapshot.budgetCategories.length === 0) {
+      if (categoryId !== "") setCategoryId("");
+      return;
+    }
+    const exists = snapshot.budgetCategories.some((cat) => cat.id === categoryId);
+    if (!exists) {
+      setCategoryId(snapshot.budgetCategories[0]?.id ?? "");
+    }
+  }, [snapshot.budgetCategories, categoryId]);
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setError(null);
+    }
+  }, [open, initialTab]);
 
   const handleAmountChange = (raw: string) => {
     const num = parseMoneyInput(raw);
@@ -56,9 +74,15 @@ export function QuickRecordModal({
         return;
       }
     } else {
+      const resolvedCategoryId =
+        categoryId || snapshot.budgetCategories[0]?.id || "";
+      if (!resolvedCategoryId) {
+        setError("Tambahkan pos budget terlebih dahulu sebelum mencatat pengeluaran.");
+        return;
+      }
       const cleanTitle = title.trim() || "Pembayaran vendor pernikahan";
       const res = addExpense({
-        categoryId,
+        categoryId: resolvedCategoryId,
         title: cleanTitle,
         amount,
         paymentType,

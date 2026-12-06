@@ -4,16 +4,19 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
+  AlertTriangle,
   ArrowUpRight,
   Check,
+  CheckCircle2,
   MapPin,
   Sparkles,
   Star,
+  Wallet,
 } from "lucide-react";
 import { getCountdownParts } from "@repo/domain";
 import { useGuestWorkspace } from "@/lib/guest-store";
 import { THEME_PRESETS, getThemeMeta } from "@/lib/themes";
-import { cn, formatCompactIDR, formatIndoDate } from "@/lib/utils";
+import { cn, formatCompactIDR, formatIDR, formatIndoDate } from "@/lib/utils";
 import { TwinRingHalo } from "./TwinRingHalo";
 import { AiConciergePanel } from "@/components/features/ai/AiConciergePanel";
 
@@ -117,18 +120,26 @@ export function HomeDashboard() {
   const activeTheme = getThemeMeta(snapshot.concept.themePreset);
 
   const featuredVendors = snapshot.vendors.slice(0, 2);
-  const statusTone = budgetSummary.isOverbudget
+  const actualCashBalance = savingsSummary.totalSaved - budgetSummary.totalSpent;
+  const fundingGap = budgetSummary.totalAllocated - savingsSummary.totalSaved;
+  const isCashNegative = actualCashBalance < 0;
+  const isSavingsCoveringBudget =
+    budgetSummary.totalAllocated > 0 &&
+    savingsSummary.totalSaved >= budgetSummary.totalAllocated;
+  const statusTone = budgetSummary.isOverbudget || isCashNegative
     ? "danger"
     : savingsSummary.progressPercent >= 50
       ? "ok"
       : "warn";
   const statusLabel = budgetSummary.isOverbudget
     ? "Perlu Cek Budget"
-    : savingsSummary.isGoalReached
-      ? "Target Tercapai"
-      : savingsSummary.totalSaved === 0
-        ? "Mulai Menabung"
-        : "On Track";
+    : isCashNegative
+      ? "Kas Tabungan Minus"
+      : savingsSummary.isGoalReached
+        ? "Target Tercapai"
+        : savingsSummary.totalSaved === 0
+          ? "Mulai Menabung"
+          : "On Track";
 
   return (
     <div className="relative space-y-6 lg:space-y-7">
@@ -216,6 +227,61 @@ export function HomeDashboard() {
                   </p>
                 </div>
               </div>
+
+              {/* ST-06 AC1 & AC3: Sisa Kas Tabungan Aktual & Indikator Kecukupan Dana vs Budget */}
+              <div className="mt-3 w-full max-w-[260px] space-y-2">
+                <div
+                  className={cn(
+                    "rounded-2xl border px-3.5 py-2.5 text-left",
+                    isCashNegative
+                      ? "border-rose-200 bg-rose-50/90"
+                      : "border-brand-primary/10 bg-white/90",
+                  )}
+                >
+                  <p
+                    className={cn(
+                      "flex items-center gap-1.5 text-[11px] font-semibold",
+                      isCashNegative ? "text-rose-700" : "text-ink-secondary",
+                    )}
+                  >
+                    {isCashNegative ? (
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-600" />
+                    ) : (
+                      <Wallet className="h-3.5 w-3.5 shrink-0 text-brand-accent-dark" />
+                    )}
+                    <span>Sisa Kas Tabungan Aktual</span>
+                  </p>
+                  <p
+                    className={cn(
+                      "mt-1 text-base font-bold tabular-nums",
+                      isCashNegative ? "text-rose-600" : "text-brand-primary",
+                    )}
+                  >
+                    {formatIDR(actualCashBalance)}
+                  </p>
+                  {isCashNegative && (
+                    <p className="mt-0.5 text-[11px] font-medium text-rose-600">
+                      Pengeluaran melebihi total tabungan masuk
+                    </p>
+                  )}
+                </div>
+
+                {fundingGap > 0 ? (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/90 px-3.5 py-2.5 text-left">
+                    <p className="text-[11px] font-semibold text-amber-900">
+                      Kekurangan Dana vs Budget
+                    </p>
+                    <p className="mt-0.5 text-sm font-bold text-amber-800 tabular-nums">
+                      {formatIDR(fundingGap)}
+                    </p>
+                  </div>
+                ) : isSavingsCoveringBudget ? (
+                  <div className="flex items-start gap-2 rounded-2xl border border-emerald-200 bg-emerald-50/90 px-3.5 py-2.5 text-left text-xs font-semibold text-emerald-800">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
+                    <span>Tabungan sudah cukup menutup total budget</span>
+                  </div>
+                ) : null}
+              </div>
             </div>
 
             {/* Right: Alokasi & Realisasi Budget (Borderless thin bars) */}
@@ -261,17 +327,45 @@ export function HomeDashboard() {
               <div className="mt-6 space-y-4">
                 {budgetSummary.categories.map((cat) => {
                   const pct = Math.min(100, cat.spentPercent);
-                  const barColor = cat.isOverbudget
-                    ? "bg-semantic-danger"
+                  const categoryStatus = cat.isOverbudget
+                    ? "over"
                     : cat.spentPercent >= 80
-                      ? "bg-semantic-warn"
-                      : "bg-brand-primary";
+                      ? "warning"
+                      : "safe";
+                  const barColor =
+                    categoryStatus === "over"
+                      ? "bg-rose-600"
+                      : categoryStatus === "warning"
+                        ? "bg-amber-500"
+                        : "bg-brand-primary";
+                  const badgeStyle =
+                    categoryStatus === "over"
+                      ? "bg-rose-100 text-rose-700"
+                      : categoryStatus === "warning"
+                        ? "bg-amber-100 text-amber-800"
+                        : "bg-emerald-100 text-emerald-800";
+                  const badgeLabel =
+                    categoryStatus === "over"
+                      ? "Overbudget"
+                      : categoryStatus === "warning"
+                        ? "Mendekati Limit"
+                        : "Aman";
                   return (
                     <div key={cat.id} className="space-y-1.5">
-                      <div className="flex items-baseline justify-between gap-2 text-sm">
-                        <span className="font-semibold text-ink-primary">
-                          {cat.name}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate font-semibold text-ink-primary">
+                            {cat.name}
+                          </span>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-full px-2.5 py-0.5 text-[10px] font-semibold",
+                              badgeStyle,
+                            )}
+                          >
+                            {badgeLabel}
+                          </span>
+                        </div>
                         <span className="text-xs font-medium text-ink-secondary tabular-nums">
                           <strong className="font-semibold text-brand-primary">
                             {formatCompactIDR(cat.spentAmount)}
@@ -289,6 +383,21 @@ export function HomeDashboard() {
                           }}
                           className={cn("h-full rounded-full", barColor)}
                         />
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] tabular-nums">
+                        <span className="text-ink-muted">
+                          Realisasi {cat.spentPercent}%
+                        </span>
+                        <span
+                          className={cn(
+                            "font-medium",
+                            cat.remainingAmount < 0
+                              ? "font-semibold text-rose-600"
+                              : "text-ink-secondary",
+                          )}
+                        >
+                          Sisa Pagu: {formatIDR(cat.remainingAmount)}
+                        </span>
                       </div>
                     </div>
                   );

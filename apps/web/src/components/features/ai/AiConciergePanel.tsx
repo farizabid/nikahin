@@ -209,6 +209,11 @@ export function AiConciergePanel({
         categories: snapshot.budgetCategories.map((c) => c.name),
         vendorsCount: snapshot.vendors.length,
         themeTitle: snapshot.concept.themeTitle,
+        themePreset: snapshot.concept.themePreset,
+        styleTradition: snapshot.concept.styleNote,
+        guestEstimate: snapshot.concept.guestEstimate,
+        paletteHexes: snapshot.concept.paletteHexes ?? [],
+        priorities: snapshot.concept.priorities ?? [],
       };
 
       const res = await sendGuestAiChat({
