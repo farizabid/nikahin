@@ -103,8 +103,8 @@ export function OnboardingFlow() {
           </span>
         </header>
 
-        {/* Panoramic Framing: Left Form (5 cols) · OPEN CENTER ALTAR AISLE STAGE (3 cols) · Right Midnight Navy Card (4 cols) */}
-        <main className="my-auto grid grid-cols-1 items-start gap-6 pb-48 pt-4 sm:pb-52 lg:grid-cols-12 lg:items-center lg:gap-8 lg:pb-16 lg:pt-2">
+        {/* Panoramic Framing: Left Form (4 cols) · OPEN CENTER ANIME COUPLE & PELAMINAN (4 cols) · Right Midnight Navy Card (4 cols) */}
+        <main className="my-auto grid grid-cols-1 items-start gap-6 pb-20 pt-4 sm:pb-24 lg:grid-cols-12 lg:items-center lg:gap-6 lg:pb-12 lg:pt-2">
           {/* Live Invitation Preview Card — Solid Midnight Navy with Gold Stationery Frame */}
           <motion.section
             initial={false}
@@ -114,8 +114,8 @@ export function OnboardingFlow() {
             className="order-1 lg:order-2 lg:col-span-4 lg:col-start-9"
           >
             <div
-              className="relative overflow-hidden rounded-[30px] border border-[#EAD093]/35 p-6 text-white shadow-[0_28px_70px_-24px_rgba(18,35,68,0.68)] backdrop-blur-md sm:p-8"
-              style={{ backgroundColor: "rgba(18, 35, 68, 0.94)" }}
+              className="relative overflow-hidden rounded-[28px] border border-[#EAD093]/40 p-6 text-white shadow-[0_28px_70px_-24px_rgba(18,35,68,0.68)] backdrop-blur-md sm:p-7"
+              style={{ backgroundColor: "rgba(18, 35, 68, 0.90)" }}
             >
               {/* Hairline Gold Stationery Frame */}
               <div
@@ -175,15 +175,15 @@ export function OnboardingFlow() {
             </div>
           </motion.section>
 
-          {/* Calm 3-Field Form — Left 5 cols so center aisle & walking couple stay completely unobstructed */}
+          {/* Calm 3-Field Form — Left 4 cols so the entire center anime couple & pelaminan stay 100% open! */}
           <motion.section
             initial={false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="order-2 lg:order-1 lg:col-span-5"
+            className="order-2 lg:order-1 lg:col-span-4"
           >
             <div
-              className="rounded-[30px] border border-white/85 p-6 shadow-[0_24px_64px_-24px_rgba(18,35,68,0.22)] backdrop-blur-md sm:p-8"
+              className="rounded-[28px] border border-white/85 p-6 shadow-[0_24px_64px_-24px_rgba(18,35,68,0.24)] backdrop-blur-md sm:p-7"
               style={{ backgroundColor: "rgba(255, 255, 255, 0.86)" }}
             >
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-accent-dark">
