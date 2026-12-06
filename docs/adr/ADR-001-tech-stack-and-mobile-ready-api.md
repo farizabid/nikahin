@@ -1,6 +1,6 @@
 # ADR-001: Tech Stack Terkunci & Arsitektur API-First Siap Mobile (`EP-6`)
 
-- **Status:** Accepted (`WED-2` — Gate 2)
+- **Status:** Accepted (`WED-2` — Gate 2; keputusan *tech stack* tetap terkunci, cakupan fitur & model member `owner|partner` maks 2 mengikuti Pivot v2 di [ARCHITECTURE.md](../ARCHITECTURE.md))
 - **Tanggal:** 2026-12-05
 - **Owner:** Tech Lead / Architect (`lead`)
 - **Konteks Terkait:** [PRD-wedding-planner.md](../prd/PRD-wedding-planner.md), [USER-STORIES-MVP.md](../prd/USER-STORIES-MVP.md), [ARCHITECTURE.md](../ARCHITECTURE.md)

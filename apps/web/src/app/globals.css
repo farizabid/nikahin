@@ -1,0 +1,425 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme="navy-gold"] {
+  --brand-primary: #122344;
+  --brand-primary-soft: #1e3663;
+  --brand-tint: #eef2f9;
+  --brand-accent: #c89f52;
+  --brand-accent-light: #ead093;
+  --brand-accent-dark: #9a7124;
+  --brand-accent-tint: #fbf6ea;
+  --brand-border-accent: rgba(200, 159, 82, 0.34);
+  --bg-canvas: #f6f8fb;
+  --surface-card: #ffffff;
+  --ink-primary: #101b30;
+  --ink-secondary: #4e5c75;
+  --ink-muted: #66738a;
+  --ripple-x: 50%;
+  --ripple-y: 50%;
+}
+
+[data-theme="sage-ivory"] {
+  --brand-primary: #244236;
+  --brand-primary-soft: #315949;
+  --brand-tint: #eef4f0;
+  --brand-accent: #b8934c;
+  --brand-accent-light: #e2c98f;
+  --brand-accent-dark: #8b6929;
+  --brand-accent-tint: #faf6ec;
+  --brand-border-accent: rgba(184, 147, 76, 0.36);
+  --bg-canvas: #f7f8f5;
+  --surface-card: #ffffff;
+  --ink-primary: #162820;
+  --ink-secondary: #485f55;
+  --ink-muted: #5d7369;
+}
+
+[data-theme="burgundy-gold"] {
+  --brand-primary: #5a1d2b;
+  --brand-primary-soft: #77283a;
+  --brand-tint: #f7eef0;
+  --brand-accent: #c99d4e;
+  --brand-accent-light: #ecd298;
+  --brand-accent-dark: #976f25;
+  --brand-accent-tint: #fcf7eb;
+  --brand-border-accent: rgba(201, 157, 78, 0.36);
+  --bg-canvas: #faf7f7;
+  --surface-card: #ffffff;
+  --ink-primary: #2a1219;
+  --ink-secondary: #62464f;
+  --ink-muted: #765c64;
+}
+
+[data-theme="blush-champagne"] {
+  --brand-primary: #4b2638;
+  --brand-primary-soft: #66354d;
+  --brand-tint: #f7eff3;
+  --brand-accent: #c4838a;
+  --brand-accent-light: #e7bac0;
+  --brand-accent-dark: #96575f;
+  --brand-accent-tint: #fdf4f5;
+  --brand-border-accent: rgba(196, 131, 138, 0.38);
+  --bg-canvas: #faf6f8;
+  --surface-card: #ffffff;
+  --ink-primary: #26141d;
+  --ink-secondary: #5e4853;
+  --ink-muted: #735c67;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--brand-accent);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
+   View Transitions API — Circular Theme Ripple
+   ============================================================ */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+  animation: nikahin-theme-ripple 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes nikahin-theme-ripple {
+  from {
+    clip-path: circle(0% at var(--ripple-x, 50%) var(--ripple-y, 50%));
+  }
+  to {
+    clip-path: circle(150% at var(--ripple-x, 50%) var(--ripple-y, 50%));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-new(root) {
+    animation: none;
+  }
+}
+
+/* ============================================================
+   Liquid-Glass Surfaces & Spatial Cards (2026)
+   ============================================================ */
+.glass-dock {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 20px 48px -18px rgba(16, 27, 48, 0.24),
+    0 1px 0 rgba(255, 255, 255, 0.9) inset;
+}
+
+.glass-pill {
+  background: rgba(18, 35, 68, 0.56);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.spatial-surface {
+  background: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 22px 54px -28px rgba(16, 27, 48, 0.14);
+}
+
+/* ============================================================
+   Production Intro Stage (100% faithful to nikahin-intro.html)
+   ============================================================ */
+.intro-stage {
+  position: relative;
+  width: 100vw;
+  min-height: 100svh;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(62% 52% at 50% 48%, rgba(238, 214, 158, 0.14) 0%, rgba(255, 255, 255, 0) 72%),
+    #ffffff;
+}
+
+.intro-sunbeam {
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  z-index: 1;
+  opacity: 0;
+  background:
+    radial-gradient(ellipse 40% 30% at 50% 48%, rgba(242, 214, 148, 0.28), transparent 72%),
+    conic-gradient(
+      from 215deg at 50% 46%,
+      transparent 0deg,
+      rgba(245, 224, 168, 0.08) 18deg,
+      transparent 38deg,
+      rgba(245, 224, 168, 0.06) 72deg,
+      transparent 105deg
+    );
+  will-change: opacity, transform;
+}
+
+.intro-hands-layer {
+  position: absolute;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.intro-groom-rig {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 64vw;
+  will-change: transform, opacity, filter;
+}
+
+.intro-groom-rig img {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+/* Welded in pure % directly onto the painted ring (78.2%, 53.8%) -> IMPOSSIBLE to drift */
+.intro-ring-mask {
+  position: absolute;
+  left: 78.2%;
+  top: 53.8%;
+  width: 4.8%;
+  height: 11.2%;
+  transform: translate(-50%, -50%) rotate(14deg);
+  background: radial-gradient(ellipse at center, #ffffff 64%, rgba(255, 255, 255, 0) 100%);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.intro-hand-bride {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 64vw;
+  height: auto;
+  user-select: none;
+  will-change: transform, opacity, filter;
+}
+
+.intro-ring-halo {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  pointer-events: none;
+  width: 170px;
+  height: 170px;
+  margin-left: -85px;
+  margin-top: -85px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.intro-flying-ring-wrap {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 9;
+  pointer-events: none;
+  width: 64px;
+  height: 64px;
+  margin-left: -32px;
+  margin-top: -32px;
+  perspective: 420px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.intro-flying-ring-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 0 10px rgba(232, 201, 127, 0.65));
+  will-change: transform;
+}
+
+.intro-brand-lockup {
+  position: relative;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 20px;
+}
+
+.intro-emblem-wrap {
+  width: 132px;
+  height: 92px;
+  position: relative;
+}
+
+.intro-target-ring-slot {
+  position: absolute;
+  left: 53px;
+  top: 27px;
+  width: 54px;
+  height: 54px;
+  pointer-events: none;
+}
+
+.intro-wordmark {
+  font-family: var(--font-serif), "Cormorant Garamond", Georgia, serif;
+  font-size: clamp(56px, 6.8vw, 84px);
+  font-weight: 600;
+  line-height: 0.98;
+  letter-spacing: 0.015em;
+  margin-top: 8px;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.intro-wordmark-nikah {
+  color: #122344;
+}
+
+.intro-wordmark-in {
+  font-style: italic;
+  font-weight: 600;
+  background: linear-gradient(135deg, #b18432 0%, #d9b366 50%, #9e7324 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  padding-right: 4px;
+}
+
+.intro-divider {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 14px 0 12px;
+  opacity: 0;
+}
+
+.intro-div-line {
+  width: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #c89f52, transparent);
+}
+
+.intro-div-gem {
+  width: 6px;
+  height: 6px;
+  background: #c89f52;
+  transform: rotate(45deg) scale(0);
+}
+
+.intro-slogan {
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: clamp(14.5px, 1.5vw, 18px);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: #5b6578;
+  opacity: 0;
+}
+
+.intro-cta-wrap {
+  margin-top: 26px;
+  opacity: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.intro-cta-wrap.ready {
+  pointer-events: auto;
+}
+
+.intro-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  background: linear-gradient(135deg, #1a315d 0%, #122344 100%);
+  color: #ffffff;
+  border: 1px solid rgba(233, 206, 142, 0.56);
+  padding: 13px 36px;
+  border-radius: 999px;
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  box-shadow: 0 16px 34px -12px rgba(18, 35, 68, 0.44);
+  cursor: pointer;
+  transition:
+    transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.25s ease;
+}
+
+.intro-cta-btn:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 20px 40px -12px rgba(18, 35, 68, 0.56);
+}
+
+.intro-cta-arrow {
+  color: #ead093;
+  font-size: 16px;
+  transition: transform 0.25s ease;
+}
+
+.intro-cta-btn:hover .intro-cta-arrow {
+  transform: translateX(3px);
+}
+
+@media (max-width: 768px) {
+  .intro-groom-rig,
+  .intro-hand-bride {
+    width: 66vw;
+  }
+  .intro-emblem-wrap {
+    transform: scale(0.88);
+  }
+  .intro-wordmark {
+    font-size: 52px;
+  }
+  .intro-slogan {
+    font-size: 14px;
+  }
+  .intro-cta-btn {
+    padding: 13px 30px;
+    font-size: 14.5px;
+  }
+}

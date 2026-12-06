@@ -4,17 +4,19 @@
 
 ---
 
-## 1. Status Terkini (Per 2026-12-05)
+## 1. Status Terkini (Per 2026-12-06)
 - **Nama Brand Final (Terkunci):** **Nikah*in*** · **Tagline:** *Nikahin tanpa ribet*
-- **Fase Aktif:** **Sprint 0 & Brand Intro SELESAI** → Pasca-`/compact`, menyusun rencana baru (alur layar pasca-`Get Started` + Sprint 1).
-- **Aset Produksi Terkunci & Di-ACC User:**
-  - **Intro Web Animasi Anime (60fps, Desktop & Mobile `390px`):** `docs/design/intro/nikahin-intro.html` (event hook `nikahin:get-started`, `prefers-reduced-motion`).
-  - **Aset PNG Transparan Murni & Logo SVG:** `docs/design/intro/assets/hand-groom.png` (jas navy + manset putih + cufflink emas), `docs/design/intro/assets/hand-bride.png` (kebaya brokat putih Indonesia), & `docs/design/intro/assets/nikahin-logo.svg` (emblem 2 cincin bertaut + `Nikahin`).
-  - **Referensi Mockup Dashboard Sebelumnya:** `docs/design/mockups/desktop-approved.jpg` & `mobile-approved.jpg` (akan disesuaikan ke palet Navy+Gold & arah layar baru pasca-`Get Started`).
-- **Langkah Berikutnya (Pasca-`/compact`):**
-  1. Susun rencana baru bersama user untuk alur & layar setelah tombol **`Get Started →`** (memanfaatkan **Mobbin** untuk riset layar nyata & **Penpot MCP** bila desain di kanvas Penpot).
-  2. Sinkronkan Notion (`Jira`, `Tosca QA`, `Confluence`) ke **Pivot v2 — Nikah*in*** (`ST-01`–`ST-10`).
-  3. Masuk **Sprint 1 Wave 0 (`FOUND-1` & `FOUND-2`)** & vertical slices `ST-01`–`ST-06`.
+- **Fase Aktif:** **Tahap 1 (`FOUND-1` & `FOUND-2` + Pengalaman Inti `/` → `/mulai` → `/home` v2 Spatial) SELESAI & SIAP UJI** → Menunggu hasil tes user di browser/HP, lalu lanjut Sinkronisasi Notion & Sprint 1 Backend (`ST-01`–`ST-06`).
+- **Desain Terkunci di Penpot (`Nikahin — Home v2 (2026 Spatial)`):**
+  - Tanpa sidebar kotak & tanpa 4 kotak menu: **Floating Liquid-Glass Dock** + tombol orb AI **`✦`**, Hero Melati-Gold Romantis (`Great Vibes` + countdown), **Twin-Ring Gold Progress Halo**, real photo Vendor Shortlist, & **4 Preset Tema Terkurasi** (`navy-gold`, `sage-ivory`, `burgundy-gold`, `blush-champagne`) dengan efek *View Transitions Circular Ripple*.
+- **Yang Sudah Berjalan & Terverifikasi (Tahap 1):**
+  - Monorepo `pnpm` + Turborepo: `@repo/config`, `@repo/validation` (Zod v3), `@repo/domain` (**23/23 unit test Vitest lolos**), `@repo/db` (12 tabel Drizzle PostgreSQL), `@repo/web` (Next.js 15 App Router, `typecheck` 0 error, `next build` 10/10 halaman lolos).
+  - Infra & CI (`FOUND-2`): `docker-compose.yml` (Postgres 16 + MinIO private bucket), `.env.example` (termasuk Google OAuth), `.github/workflows/ci.yml`.
+  - Fitur Live (Mode Tamu persisten `localStorage`): `/` (Intro animasi + modal `Tentang Nikahin` & `Masuk` Google 1-klik), `/mulai` (form 3 isian + kartu pratinjau hidup), `/home` (Home v2 Spatial + Quick Catat + Asisten AI lokal dengan Kartu Preview Konfirmasi wajib + Selebrasi Melati khusus milestone `25%/50%/75%/100%`), `/tabungan`, `/budget`, `/vendor`, `/konsep`, & PWA `manifest.webmanifest`.
+- **Langkah Berikutnya:**
+  1. User uji alur langsung di `http://localhost:3000` (atau HP via Wi-Fi) & berikan feedback.
+  2. Sinkronkan Notion (`Jira`, `Tosca QA`, `Confluence`) ke **Pivot v2 — Nikah*in*** (`FOUND-1` & `FOUND-2` → Done).
+  3. Masuk **Sprint 1 Backend & Persistence (`ST-01`–`ST-06`):** Better Auth (Google OAuth + Email), `POST /api/v1/weddings/migrate-guest`, API Tabungan/Budget/Pengeluaran, & upload bukti bayar privat R2.
 
 ---
 
