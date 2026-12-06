@@ -245,16 +245,15 @@
 @keyframes nikahin-altar-dolly {
   0%,
   100% {
-    transform: translate3d(0, 0, 0) scale(1.02);
+    transform: translate3d(0, 0, 0) scale(1);
   }
   50% {
-    transform: translate3d(-10px, -8px, 0) scale(1.08);
+    transform: translate3d(-6px, -4px, 0) scale(1.03);
   }
 }
 
 .nikahin-altar-dolly {
-  animation: nikahin-altar-dolly 22s ease-in-out infinite;
-  will-change: transform;
+  animation: nikahin-altar-dolly 24s ease-in-out infinite;
 }
 
 @keyframes nikahin-sparkle-twinkle {

@@ -193,7 +193,7 @@ export function AltarWalkAnimation() {
       style={{ height: "100lvh", transform: "translate3d(0, 0, 0)" }}
       aria-hidden="true"
     >
-      {/* Pure GPU CSS Ken Burns Dolly (0ms JS main-thread cost) */}
+      {/* Pure GPU CSS Ken Burns Dolly (subtle zoom to keep lineart razor-sharp) */}
       <div
         className="nikahin-altar-dolly absolute inset-0"
         style={{ transformOrigin: "54% 58%" }}
@@ -202,18 +202,9 @@ export function AltarWalkAnimation() {
           src="/assets/start/altar-anime-couple.jpg"
           alt=""
           decoding="async"
-          className="h-full w-full object-cover object-center"
+          className="h-full w-full object-cover object-center brightness-[1.01] contrast-[1.06] saturate-[1.08]"
         />
       </div>
-
-      {/* Soft Diagonal Sunlit Wash (normal alpha — zero expensive mix-blend-screen readback) */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(122deg, rgba(255,248,224,0.24) 0%, rgba(255,240,196,0.08) 38%, rgba(255,240,196,0) 68%), linear-gradient(90deg, rgba(248,250,253,0.44) 0%, rgba(248,250,253,0.04) 30%, rgba(248,250,253,0.02) 70%, rgba(248,250,253,0.38) 100%)",
-        }}
-      />
 
       {/* Lightweight GPU CSS Sparkles for Mobile (<768px) */}
       <div className="absolute inset-0 md:hidden">
