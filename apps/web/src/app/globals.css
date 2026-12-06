@@ -212,7 +212,7 @@
   user-select: none;
 }
 
-/* Welded in pure % directly onto the painted ring (78.2%, 53.8%) -> IMPOSSIBLE to drift */
+/* Invisible anchor welded onto the groom's ring (78.2%, 53.8%) for exact launch coordinates — never masks/crops the ring */
 .intro-ring-mask {
   position: absolute;
   left: 78.2%;
@@ -220,7 +220,7 @@
   width: 4.8%;
   height: 11.2%;
   transform: translate(-50%, -50%) rotate(14deg);
-  background: radial-gradient(ellipse at center, #ffffff 64%, rgba(255, 255, 255, 0) 100%);
+  background: transparent;
   border-radius: 50%;
   opacity: 0;
   pointer-events: none;

@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, Calendar, Sparkles } from "lucide-react";
 import { OnboardingProfileSchema } from "@repo/validation";
 import { useGuestWorkspace } from "@/lib/guest-store";
 import { formatIndoDate } from "@/lib/utils";
+import { AltarWalkAnimation } from "./AltarWalkAnimation";
 
 export function OnboardingFlow() {
   const router = useRouter();
@@ -68,17 +69,10 @@ export function OnboardingFlow() {
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-canvas">
-      {/* Subtle Ambient Warm Light */}
-      <div
-        className="pointer-events-none fixed inset-0 -z-0 opacity-70"
-        style={{
-          background:
-            "radial-gradient(60% 45% at 80% 18%, var(--brand-accent-tint), transparent 70%), radial-gradient(50% 45% at 15% 85%, var(--brand-tint), transparent 70%)",
-        }}
-        aria-hidden="true"
-      />
+      {/* Animated Makoto Shinkai Semi-Silhouette Groom (Jas) & Bride (Kebaya Putih) Walking Down the Altar */}
+      <AltarWalkAnimation />
 
-      <div className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+      <div className="relative z-10 mx-auto flex min-h-screen max-w-[1380px] flex-col px-4 py-5 sm:px-6 lg:px-10 lg:py-7">
         {/* Top Navigation */}
         <header className="flex items-center justify-between">
           <Link
@@ -109,17 +103,20 @@ export function OnboardingFlow() {
           </span>
         </header>
 
-        {/* Main Asymmetric Split (Desktop 56% Form / 44% Live Invitation Card; Mobile Preview on top) */}
-        <main className="my-auto grid grid-cols-1 items-center gap-8 py-6 lg:grid-cols-12 lg:gap-12 lg:py-10">
-          {/* Live Invitation Preview Card — order-1 on Mobile, order-2 right 44% (5 cols) on Desktop */}
+        {/* Panoramic Framing: Left Form (5 cols) · OPEN CENTER ALTAR AISLE STAGE (3 cols) · Right Midnight Navy Card (4 cols) */}
+        <main className="my-auto grid grid-cols-1 items-start gap-6 pb-48 pt-4 sm:pb-52 lg:grid-cols-12 lg:items-center lg:gap-8 lg:pb-16 lg:pt-2">
+          {/* Live Invitation Preview Card — Solid Midnight Navy with Gold Stationery Frame */}
           <motion.section
             initial={false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             aria-label="Pratinjau Kartu Pernikahan"
-            className="order-1 lg:order-2 lg:col-span-5"
+            className="order-1 lg:order-2 lg:col-span-4 lg:col-start-9"
           >
-            <div className="relative overflow-hidden rounded-[30px] bg-[#122344] p-6 text-white shadow-[0_28px_70px_-24px_rgba(18,35,68,0.62)] sm:p-9">
+            <div
+              className="relative overflow-hidden rounded-[30px] border border-[#EAD093]/35 p-6 text-white shadow-[0_28px_70px_-24px_rgba(18,35,68,0.68)] backdrop-blur-md sm:p-8"
+              style={{ backgroundColor: "rgba(18, 35, 68, 0.94)" }}
+            >
               {/* Hairline Gold Stationery Frame */}
               <div
                 className="pointer-events-none absolute inset-3.5 rounded-[22px] border border-[#EAD093]/35"
@@ -178,14 +175,17 @@ export function OnboardingFlow() {
             </div>
           </motion.section>
 
-          {/* Calm 3-Field Form — order-2 on Mobile, order-1 left 56% (7 cols) on Desktop */}
+          {/* Calm 3-Field Form — Left 5 cols so center aisle & walking couple stay completely unobstructed */}
           <motion.section
             initial={false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-            className="order-2 lg:order-1 lg:col-span-7"
+            className="order-2 lg:order-1 lg:col-span-5"
           >
-            <div className="spatial-surface rounded-[30px] p-6 sm:p-9 lg:p-11">
+            <div
+              className="rounded-[30px] border border-white/85 p-6 shadow-[0_24px_64px_-24px_rgba(18,35,68,0.22)] backdrop-blur-md sm:p-8"
+              style={{ backgroundColor: "rgba(255, 255, 255, 0.86)" }}
+            >
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-accent-dark">
                 Langkah Awal
               </p>

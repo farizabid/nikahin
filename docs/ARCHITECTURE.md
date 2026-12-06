@@ -31,7 +31,7 @@ weddingplanner/
 │       │   ├── api/auth/[...all]/         # Better Auth handler (Google OAuth + Email)
 │       │   ├── api/v1/[...route]/         # Mount tunggal Hono API (/api/v1/*)
 │       │   ├── page.tsx                   # Intro animasi + modal Tentang Nikahin & Masuk
-│       │   ├── mulai/                     # Guest-first onboarding 3 isian (nama, pasangan, tanggal)
+│       │   ├── start/                     # Guest-first onboarding 3 isian + latar animasi altar (/mulai redirect -> /start)
 │       │   ├── (app)/                     # /home, /tabungan, /budget, /vendor, /konsep (Guest & Auth)
 │       │   ├── (auth)/                    # /login, /register
 │       │   └── invite/[code]/             # Terima undangan pasangan (kartu undangan WA)

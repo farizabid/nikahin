@@ -412,7 +412,9 @@ export function NikahinIntro() {
       const flight = easeInOutCubic(seg(t, 2.02, 3.32));
       const handoff = seg(t, 3.28, 3.42);
 
-      ringMask.style.opacity = clamp(seg(t, 1.96, 2.12)).toFixed(3);
+      // Keep the painted ring on the groom's hand intact (no jarring crop/mask);
+      // ringMask acts purely as an invisible pixel anchor for the flying ring launch.
+      ringMask.style.opacity = "0";
 
       const sx = capturedRingOrigin.x;
       const sy = capturedRingOrigin.y;
@@ -841,7 +843,7 @@ export function NikahinIntro() {
           <button
             type="button"
             className="intro-cta-btn"
-            onClick={() => navigateSmoothly("/mulai")}
+            onClick={() => navigateSmoothly("/start")}
           >
             <span>Get Started</span>
             <span className="intro-cta-arrow" aria-hidden="true">
@@ -998,7 +1000,7 @@ export function NikahinIntro() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => navigateSmoothly("/mulai")}
+                    onClick={() => navigateSmoothly("/start")}
                     className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#122344] px-6 text-sm font-semibold text-white shadow-lg transition-transform hover:-translate-y-0.5 hover:bg-[#1E3663]"
                   >
                     <span>Mulai Sekarang</span>
@@ -1216,7 +1218,7 @@ export function NikahinIntro() {
                   Ingin lihat-lihat dulu?{" "}
                   <button
                     type="button"
-                    onClick={() => navigateSmoothly("/mulai")}
+                    onClick={() => navigateSmoothly("/start")}
                     className="min-h-[44px] px-1 font-semibold text-[#122344] underline decoration-[#C89F52] underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52]"
                   >
                     Coba dulu tanpa daftar

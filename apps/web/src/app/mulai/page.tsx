@@ -1,5 +1,5 @@
-import { OnboardingFlow } from "@/components/features/onboarding/OnboardingFlow";
+import { redirect } from "next/navigation";
 
-export default function MulaiPage() {
-  return <OnboardingFlow />;
+export default function LegacyMulaiRedirectPage() {
+  redirect("/start");
 }
