@@ -14,10 +14,17 @@ export function OnboardingFlow() {
   const router = useRouter();
   const { snapshot, isHydrated, updateProfile } = useGuestWorkspace();
 
-  const [partnerA, setPartnerA] = useState(snapshot.profile.partnerAName);
-  const [partnerB, setPartnerB] = useState(snapshot.profile.partnerBName);
+  const normalizeDefaultName = (name: string, placeholder: string) =>
+    name === placeholder ? "" : name;
+
+  const [partnerA, setPartnerA] = useState(() =>
+    normalizeDefaultName(snapshot.profile.partnerAName, "Pasangan A"),
+  );
+  const [partnerB, setPartnerB] = useState(() =>
+    normalizeDefaultName(snapshot.profile.partnerBName, "Pasangan B"),
+  );
   const [targetDate, setTargetDate] = useState(
-    snapshot.profile.targetDate ?? "2027-08-14",
+    snapshot.profile.targetDate ?? "",
   );
   const [isDateUnsure, setIsDateUnsure] = useState(
     snapshot.profile.isDateUnsure,
@@ -26,9 +33,9 @@ export function OnboardingFlow() {
 
   useEffect(() => {
     if (!isHydrated) return;
-    setPartnerA(snapshot.profile.partnerAName);
-    setPartnerB(snapshot.profile.partnerBName);
-    setTargetDate(snapshot.profile.targetDate ?? "2027-08-14");
+    setPartnerA(normalizeDefaultName(snapshot.profile.partnerAName, "Pasangan A"));
+    setPartnerB(normalizeDefaultName(snapshot.profile.partnerBName, "Pasangan B"));
+    setTargetDate(snapshot.profile.targetDate ?? "");
     setIsDateUnsure(snapshot.profile.isDateUnsure);
   }, [
     isHydrated,

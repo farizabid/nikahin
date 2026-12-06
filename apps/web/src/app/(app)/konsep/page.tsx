@@ -31,6 +31,7 @@ export default function KonsepPage() {
   const {
     snapshot,
     isHydrated,
+    mode,
     setThemePreset,
     updateConcept,
     resetDemoData,
@@ -139,14 +140,16 @@ export default function KonsepPage() {
             Atmosfer Hari Bahagia
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={resetDemoData}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-brand-primary/15 bg-white px-4 text-xs font-semibold text-ink-secondary transition-colors hover:border-brand-accent hover:text-brand-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
-        >
-          <RotateCcw className="h-3.5 w-3.5" />
-          <span>Reset Data Demo</span>
-        </button>
+        {mode === "guest" && (
+          <button
+            type="button"
+            onClick={resetDemoData}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-full border border-brand-primary/15 bg-white px-4 text-xs font-semibold text-ink-secondary transition-colors hover:border-brand-accent hover:text-brand-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Kosongkan Ruang Tamu</span>
+          </button>
+        )}
       </div>
 
       {/* 4 Live Theme Presets with Circular Ripple */}

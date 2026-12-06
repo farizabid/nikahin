@@ -116,7 +116,7 @@ export function HomeDashboard() {
     : snapshot.profile.targetDate;
   const activeTheme = getThemeMeta(snapshot.concept.themePreset);
 
-  const featuredVendors = snapshot.vendors.filter((v) => v.photoUrl).slice(0, 2);
+  const featuredVendors = snapshot.vendors.slice(0, 2);
   const statusTone = budgetSummary.isOverbudget
     ? "danger"
     : savingsSummary.progressPercent >= 50
@@ -126,7 +126,9 @@ export function HomeDashboard() {
     ? "Perlu Cek Budget"
     : savingsSummary.isGoalReached
       ? "Target Tercapai"
-      : "On Track";
+      : savingsSummary.totalSaved === 0
+        ? "Mulai Menabung"
+        : "On Track";
 
   return (
     <div className="relative space-y-6 lg:space-y-7">
@@ -324,20 +326,47 @@ export function HomeDashboard() {
               </Link>
             </div>
 
+            {featuredVendors.length === 0 ? (
+              <Link
+                href="/vendor"
+                className="spatial-surface flex min-h-[132px] flex-col items-center justify-center rounded-[24px] border border-dashed border-brand-border-accent px-6 py-8 text-center transition-colors hover:bg-brand-accent-tint/30"
+              >
+                <p className="font-serif text-xl font-semibold text-brand-primary">
+                  Belum ada vendor tercatat
+                </p>
+                <p className="mt-1 max-w-md text-xs text-ink-secondary">
+                  Tambahkan kandidat venue, katering, atau MUA hasil survey kalian
+                  lengkap dengan foto, video, dan perbandingan harga.
+                </p>
+                <span className="mt-4 inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-brand-primary px-4 text-xs font-semibold text-white">
+                  <span>Tambah Vendor Pertama</span>
+                  <ArrowUpRight className="h-3.5 w-3.5 text-brand-accent-light" />
+                </span>
+              </Link>
+            ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {featuredVendors.map((vendor) => (
                 <Link
                   key={vendor.id}
                   href="/vendor"
-                  className="group relative aspect-[16/10] overflow-hidden rounded-[24px] shadow-spatial-soft"
+                  className="group relative aspect-[16/10] overflow-hidden rounded-[24px] bg-gradient-to-br from-brand-primary to-brand-primary-soft shadow-spatial-soft"
                 >
-                  <img
-                    src={vendor.photoUrl}
-                    alt={`${vendor.name} — ${vendor.category}`}
-                    loading="lazy"
-                    decoding="async"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
+                  {vendor.photoUrl ? (
+                    <img
+                      src={vendor.photoUrl}
+                      alt={`${vendor.name} — ${vendor.category}`}
+                      loading="lazy"
+                      decoding="async"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div
+                      className="flex h-full w-full items-center justify-center bg-gradient-to-br from-brand-primary via-brand-primary-soft to-brand-accent-dark/70"
+                      aria-hidden="true"
+                    >
+                      <Sparkles className="h-8 w-8 text-brand-accent-light/50" />
+                    </div>
+                  )}
                   <div
                     className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0D182D]/75 via-[#0D182D]/15 to-transparent"
                     aria-hidden="true"
@@ -365,13 +394,15 @@ export function HomeDashboard() {
                     <p className="mt-0.5 flex items-center gap-1 truncate text-[11px] text-ink-secondary">
                       <MapPin className="h-3 w-3 shrink-0 text-brand-accent" />
                       <span className="truncate">
-                        {vendor.category} · {vendor.city}
+                        {vendor.category}
+                        {vendor.city ? ` · ${vendor.city}` : ""}
                       </span>
                     </p>
                   </div>
                 </Link>
               ))}
             </div>
+            )}
           </section>
         </div>
 
