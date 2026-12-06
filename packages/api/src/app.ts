@@ -1,0 +1,1744 @@
+import { createHash, randomBytes } from "node:crypto";
+import {
+  aiActionDrafts,
+  aiChatMessages,
+  and,
+  asc,
+  budgetCategories,
+  count,
+  desc,
+  eq,
+  expenses,
+  getDb,
+  gte,
+  isDatabaseConfigured,
+  isNull,
+  savingEntries,
+  savingGoals,
+  sql,
+  vendorSurveys,
+  vendors,
+  weddingConcepts,
+  weddingInvites,
+  weddingMembers,
+  weddings,
+} from "@repo/db";
+import {
+  AiActionDraftSchema,
+  GuestWorkspaceSnapshotSchema,
+  IsoDateStringSchema,
+  NonNegativeIdrAmountSchema,
+  PaymentTypeSchema,
+  PositiveIdrAmountSchema,
+  SafeHttpUrlSchema,
+  SavingSourceSchema,
+  ThemePresetSchema,
+  VendorStatusSchema,
+} from "@repo/validation";
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import {
+  generateWeddingAiReply,
+  isGeminiConfigured,
+  type AiContextSummary,
+} from "./ai/gemini";
+import { isGoogleAuthConfigured } from "./auth";
+import {
+  guestChatRateLimit,
+  isValidUuid,
+  requireAuth,
+  requireWeddingMember,
+  type AppEnv,
+} from "./middleware";
+import {
+  assertScopedStorageKey,
+  createPresignedDownloadUrl,
+  createPresignedUploadUrl,
+  isR2Configured,
+  StorageScopeError,
+  validateUploadRequest,
+} from "./storage";
+
+const DEFAULT_BUDGET_CATEGORIES = [
+  { name: "Venue & Dekorasi", allocatedAmount: 0, sortOrder: 1 },
+  { name: "Katering", allocatedAmount: 0, sortOrder: 2 },
+  { name: "Busana & MUA", allocatedAmount: 0, sortOrder: 3 },
+  { name: "Dokumentasi", allocatedAmount: 0, sortOrder: 4 },
+  { name: "Souvenir & Undangan", allocatedAmount: 0, sortOrder: 5 },
+  { name: "Lain-lain", allocatedAmount: 0, sortOrder: 6 },
+] as const;
+
+const AI_DAILY_QUOTA = 50;
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+const GuestChatBodySchema = z.object({
+  message: z.string().trim().min(1, "Pesan tidak boleh kosong").max(1000),
+  contextSummary: z.object({
+    coupleLabel: z.string().trim().max(200),
+    targetDate: z.string().nullable(),
+    savingGoalAmount: NonNegativeIdrAmountSchema,
+    totalSaved: NonNegativeIdrAmountSchema,
+    totalBudget: NonNegativeIdrAmountSchema,
+    totalSpent: NonNegativeIdrAmountSchema,
+    categories: z.array(z.string().trim().max(120)).max(50),
+    vendorsCount: z.number().int().min(0).max(1000),
+    themeTitle: z.string().trim().max(160),
+  }),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant"]),
+        content: z.string().max(2000),
+      }),
+    )
+    .max(12)
+    .optional(),
+});
+
+const CreateWeddingBodySchema = z.object({
+  partnerAName: z.string().trim().min(1).max(120),
+  partnerBName: z.string().trim().min(1).max(120),
+  targetDate: IsoDateStringSchema.nullable().optional(),
+  city: z.string().trim().max(120).optional(),
+  guestEstimate: z.number().int().min(0).max(100_000).nullable().optional(),
+  savingGoalAmount: PositiveIdrAmountSchema.optional(),
+  themePreset: ThemePresetSchema.optional(),
+  themeTitle: z.string().trim().max(160).optional(),
+});
+
+const UpdateSavingGoalBodySchema = z.object({
+  targetAmount: PositiveIdrAmountSchema,
+  targetDate: IsoDateStringSchema.nullable().optional(),
+});
+
+const CreateSavingEntryBodySchema = z.object({
+  amount: PositiveIdrAmountSchema,
+  source: SavingSourceSchema,
+  entryDate: IsoDateStringSchema,
+  note: z.string().trim().max(500).default(""),
+});
+
+const CreateBudgetCategoryBodySchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  allocatedAmount: NonNegativeIdrAmountSchema.default(0),
+  sortOrder: z.number().int().min(0).max(10_000).optional(),
+});
+
+const UpdateBudgetCategoryBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    allocatedAmount: NonNegativeIdrAmountSchema.optional(),
+    sortOrder: z.number().int().min(0).max(10_000).optional(),
+  })
+  .refine((val) => Object.keys(val).length > 0, {
+    message: "Minimal satu field harus diperbarui",
+  });
+
+const CreateExpenseBodySchema = z.object({
+  categoryId: z.string().uuid(),
+  vendorId: z.string().uuid().nullable().optional(),
+  title: z.string().trim().min(1).max(160),
+  amount: PositiveIdrAmountSchema,
+  paymentType: PaymentTypeSchema,
+  expenseDate: IsoDateStringSchema,
+  receiptKey: z.string().trim().min(1).max(512).nullable().optional(),
+  note: z.string().trim().max(500).default(""),
+});
+
+const CreateVendorBodySchema = z.object({
+  categoryId: z.string().uuid().nullable().optional(),
+  name: z.string().trim().min(1).max(160),
+  city: z.string().trim().max(120).default(""),
+  contact: z.string().trim().max(160).default(""),
+  initialEstimate: NonNegativeIdrAmountSchema.nullable().optional(),
+  status: VendorStatusSchema.default("to_survey"),
+  surveyScheduledAt: IsoDateStringSchema.nullable().optional(),
+});
+
+const UpdateVendorBodySchema = z
+  .object({
+    categoryId: z.string().uuid().nullable().optional(),
+    name: z.string().trim().min(1).max(160).optional(),
+    city: z.string().trim().max(120).optional(),
+    contact: z.string().trim().max(160).optional(),
+    initialEstimate: NonNegativeIdrAmountSchema.nullable().optional(),
+    status: VendorStatusSchema.optional(),
+    surveyScheduledAt: IsoDateStringSchema.nullable().optional(),
+  })
+  .refine((val) => Object.keys(val).length > 0, {
+    message: "Minimal satu field harus diperbarui",
+  });
+
+const CreateVendorSurveyBodySchema = z.object({
+  packageName: z.string().trim().max(160).default(""),
+  quotedPrice: NonNegativeIdrAmountSchema.nullable().optional(),
+  pros: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  cons: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
+  rating: z.number().int().min(1).max(5),
+  notes: z.string().trim().max(2000).default(""),
+  attachmentKeys: z.array(z.string().trim().min(1).max(512)).max(5).default([]),
+});
+
+const UpdateConceptBodySchema = z.object({
+  themePreset: ThemePresetSchema.optional(),
+  themeTitle: z.string().trim().max(160).optional(),
+  styleTradition: z.string().trim().max(160).optional(),
+  paletteHexes: z
+    .array(z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, "Format hex warna tidak valid"))
+    .max(10)
+    .optional(),
+  guestEstimate: z.number().int().min(0).max(100_000).nullable().optional(),
+  priorities: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+  referenceLinks: z.array(SafeHttpUrlSchema).max(20).optional(),
+});
+
+const PresignUploadBodySchema = z.object({
+  folder: z.enum(["receipts", "vendor-surveys", "concept"]).default("receipts"),
+  fileName: z.string().trim().min(1).max(255),
+  contentType: z.string().trim().min(1).max(120),
+  sizeBytes: z.number().int().positive(),
+});
+
+const DownloadUploadBodySchema = z.object({
+  key: z.string().trim().min(1).max(512),
+});
+
+const AuthAiChatBodySchema = z.object({
+  message: z.string().trim().min(1, "Pesan tidak boleh kosong").max(1000),
+});
+
+function toPgDate(isoDate: string): string {
+  return isoDate.slice(0, 10);
+}
+
+function sha256Hex(value: string): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+async function parseJsonBody<T extends z.ZodTypeAny>(
+  c: Context,
+  schema: T,
+): Promise<{ ok: true; data: z.infer<T> } | { ok: false; response: Response }> {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    return {
+      ok: false,
+      response: c.json({ error: "Payload JSON tidak valid" }, 400),
+    };
+  }
+
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      response: c.json(
+        {
+          error: "Validasi gagal",
+          issues: parsed.error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            message: issue.message,
+          })),
+        },
+        400,
+      ),
+    };
+  }
+
+  return { ok: true, data: parsed.data };
+}
+
+async function buildWeddingContextSummary(
+  weddingId: string,
+): Promise<AiContextSummary> {
+  const db = getDb();
+
+  const [wedding] = await db
+    .select()
+    .from(weddings)
+    .where(eq(weddings.id, weddingId))
+    .limit(1);
+
+  const [goal] = await db
+    .select()
+    .from(savingGoals)
+    .where(eq(savingGoals.weddingId, weddingId))
+    .limit(1);
+
+  const entries = await db
+    .select({ amount: savingEntries.amount })
+    .from(savingEntries)
+    .where(eq(savingEntries.weddingId, weddingId));
+
+  const categories = await db
+    .select({
+      name: budgetCategories.name,
+      allocatedAmount: budgetCategories.allocatedAmount,
+    })
+    .from(budgetCategories)
+    .where(eq(budgetCategories.weddingId, weddingId));
+
+  const expenseRows = await db
+    .select({ amount: expenses.amount })
+    .from(expenses)
+    .where(eq(expenses.weddingId, weddingId));
+
+  const [vendorCountRow] = await db
+    .select({ total: count() })
+    .from(vendors)
+    .where(eq(vendors.weddingId, weddingId));
+
+  const [concept] = await db
+    .select({ themeTitle: weddingConcepts.themeTitle })
+    .from(weddingConcepts)
+    .where(eq(weddingConcepts.weddingId, weddingId))
+    .limit(1);
+
+  return {
+    coupleLabel: wedding
+      ? `${wedding.partnerAName} & ${wedding.partnerBName}`
+      : "Pasangan Nikahin",
+    targetDate: wedding?.targetDate ?? null,
+    savingGoalAmount: goal?.targetAmount ?? 0,
+    totalSaved: entries.reduce((sum, item) => sum + item.amount, 0),
+    totalBudget: categories.reduce((sum, item) => sum + item.allocatedAmount, 0),
+    totalSpent: expenseRows.reduce((sum, item) => sum + item.amount, 0),
+    categories: categories.map((item) => item.name),
+    vendorsCount: Number(vendorCountRow?.total ?? 0),
+    themeTitle: concept?.themeTitle ?? "",
+  };
+}
+
+export const apiApp = new Hono<AppEnv>().basePath("/api/v1");
+
+// 1. Health check
+apiApp.get("/health", (c) => {
+  return c.json({
+    ok: true,
+    dbConfigured: isDatabaseConfigured(),
+    geminiConfigured: isGeminiConfigured(),
+    googleAuthConfigured: isGoogleAuthConfigured(),
+    r2Configured: isR2Configured(),
+  });
+});
+
+// 2. Guest AI chat (no auth, rate-limited 20 req/min/IP)
+apiApp.post("/ai/guest-chat", guestChatRateLimit, async (c) => {
+  const parsed = await parseJsonBody(c, GuestChatBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const result = await generateWeddingAiReply({
+    message: parsed.data.message,
+    contextSummary: parsed.data.contextSummary,
+    history: parsed.data.history,
+  });
+
+  return c.json(result, 200);
+});
+
+// 3. Get current user's wedding workspace
+apiApp.get("/weddings/me", requireAuth, async (c) => {
+  const user = c.get("user");
+  const db = getDb();
+
+  const [membership] = await db
+    .select({ weddingId: weddingMembers.weddingId })
+    .from(weddingMembers)
+    .where(eq(weddingMembers.userId, user.id))
+    .limit(1);
+
+  if (!membership) {
+    return c.json({ wedding: null });
+  }
+
+  const weddingId = membership.weddingId;
+
+  const [
+    [wedding],
+    [goal],
+    savingRows,
+    categoryRows,
+    expenseRows,
+    vendorRows,
+    surveyRows,
+    [concept],
+    [memberCountRow],
+  ] = await Promise.all([
+    db.select().from(weddings).where(eq(weddings.id, weddingId)).limit(1),
+    db
+      .select()
+      .from(savingGoals)
+      .where(eq(savingGoals.weddingId, weddingId))
+      .limit(1),
+    db
+      .select()
+      .from(savingEntries)
+      .where(eq(savingEntries.weddingId, weddingId))
+      .orderBy(desc(savingEntries.entryDate), desc(savingEntries.createdAt)),
+    db
+      .select()
+      .from(budgetCategories)
+      .where(eq(budgetCategories.weddingId, weddingId))
+      .orderBy(asc(budgetCategories.sortOrder), asc(budgetCategories.createdAt)),
+    db
+      .select()
+      .from(expenses)
+      .where(eq(expenses.weddingId, weddingId))
+      .orderBy(desc(expenses.expenseDate), desc(expenses.createdAt)),
+    db
+      .select()
+      .from(vendors)
+      .where(eq(vendors.weddingId, weddingId))
+      .orderBy(desc(vendors.createdAt)),
+    db
+      .select()
+      .from(vendorSurveys)
+      .where(eq(vendorSurveys.weddingId, weddingId))
+      .orderBy(desc(vendorSurveys.createdAt)),
+    db
+      .select()
+      .from(weddingConcepts)
+      .where(eq(weddingConcepts.weddingId, weddingId))
+      .limit(1),
+    db
+      .select({ total: count() })
+      .from(weddingMembers)
+      .where(eq(weddingMembers.weddingId, weddingId)),
+  ]);
+
+  if (!wedding) {
+    return c.json({ wedding: null });
+  }
+
+  const surveysByVendor = new Map<string, typeof surveyRows>();
+  for (const survey of surveyRows) {
+    const existing = surveysByVendor.get(survey.vendorId) ?? [];
+    existing.push(survey);
+    surveysByVendor.set(survey.vendorId, existing);
+  }
+
+  return c.json({
+    wedding: {
+      id: wedding.id,
+      profile: {
+        partnerAName: wedding.partnerAName,
+        partnerBName: wedding.partnerBName,
+        targetDate: wedding.targetDate,
+        isDateUnsure: wedding.targetDate === null,
+        city: wedding.city ?? "",
+        guestEstimate: wedding.guestEstimate,
+      },
+      savingGoalAmount: goal?.targetAmount ?? 0,
+      savingEntries: savingRows,
+      budgetCategories: categoryRows,
+      expenses: expenseRows,
+      vendors: vendorRows.map((vendor) => ({
+        ...vendor,
+        surveys: surveysByVendor.get(vendor.id) ?? [],
+      })),
+      concept: concept ?? {
+        weddingId: wedding.id,
+        themePreset: "navy-gold",
+        themeTitle: "",
+        styleTradition: "",
+        paletteHexes: [],
+        guestEstimate: wedding.guestEstimate ?? 0,
+        priorities: [],
+        referenceLinks: [],
+      },
+      memberCount: Number(memberCountRow?.total ?? 1),
+    },
+  });
+});
+
+// 4. Create new wedding workspace
+apiApp.post("/weddings", requireAuth, async (c) => {
+  const parsed = await parseJsonBody(c, CreateWeddingBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const user = c.get("user");
+  const db = getDb();
+  const body = parsed.data;
+
+  const created = await db.transaction(async (tx) => {
+    const [wedding] = await tx
+      .insert(weddings)
+      .values({
+        partnerAName: body.partnerAName,
+        partnerBName: body.partnerBName,
+        targetDate: body.targetDate ? toPgDate(body.targetDate) : null,
+        city: body.city ?? null,
+        guestEstimate: body.guestEstimate ?? null,
+      })
+      .returning();
+
+    if (!wedding) {
+      throw new Error("Gagal membuat workspace pernikahan");
+    }
+
+    await tx.insert(weddingMembers).values({
+      weddingId: wedding.id,
+      userId: user.id,
+      role: "owner",
+    });
+
+    await tx.insert(savingGoals).values({
+      weddingId: wedding.id,
+      targetAmount: body.savingGoalAmount ?? 100_000_000,
+      targetDate: wedding.targetDate,
+    });
+
+    await tx.insert(weddingConcepts).values({
+      weddingId: wedding.id,
+      themePreset: body.themePreset ?? "navy-gold",
+      themeTitle: body.themeTitle ?? "",
+      guestEstimate: body.guestEstimate ?? null,
+    });
+
+    await tx.insert(budgetCategories).values(
+      DEFAULT_BUDGET_CATEGORIES.map((category) => ({
+        weddingId: wedding.id,
+        name: category.name,
+        allocatedAmount: category.allocatedAmount,
+        sortOrder: category.sortOrder,
+      })),
+    );
+
+    return wedding;
+  });
+
+  return c.json({ weddingId: created.id, wedding: created }, 201);
+});
+
+// 5. Idempotent guest snapshot migration
+apiApp.post("/weddings/migrate-guest", requireAuth, async (c) => {
+  const parsed = await parseJsonBody(c, GuestWorkspaceSnapshotSchema);
+  if (!parsed.ok) return parsed.response;
+
+  const snapshot = parsed.data;
+  const user = c.get("user");
+  const db = getDb();
+
+  const [existing] = await db
+    .select({ id: weddings.id })
+    .from(weddings)
+    .where(eq(weddings.guestMigrationId, snapshot.clientMigrationId))
+    .limit(1);
+
+  if (existing) {
+    const [membership] = await db
+      .select({ weddingId: weddingMembers.weddingId })
+      .from(weddingMembers)
+      .where(
+        and(
+          eq(weddingMembers.weddingId, existing.id),
+          eq(weddingMembers.userId, user.id),
+        ),
+      )
+      .limit(1);
+
+    if (!membership) {
+      return c.json(
+        { error: "Migration ID sudah digunakan oleh workspace lain" },
+        409,
+      );
+    }
+
+    return c.json({ weddingId: existing.id, alreadyMigrated: true }, 200);
+  }
+
+  const weddingId = await db.transaction(async (tx) => {
+    const targetDate = snapshot.profile.targetDate
+      ? toPgDate(snapshot.profile.targetDate)
+      : null;
+
+    const [wedding] = await tx
+      .insert(weddings)
+      .values({
+        partnerAName: snapshot.profile.partnerAName,
+        partnerBName: snapshot.profile.partnerBName,
+        targetDate,
+        guestEstimate: snapshot.concept.guestEstimate,
+        guestMigrationId: snapshot.clientMigrationId,
+      })
+      .returning();
+
+    if (!wedding) {
+      throw new Error("Gagal migrasi workspace");
+    }
+
+    await tx.insert(weddingMembers).values({
+      weddingId: wedding.id,
+      userId: user.id,
+      role: "owner",
+    });
+
+    await tx.insert(savingGoals).values({
+      weddingId: wedding.id,
+      targetAmount: snapshot.savingGoalAmount,
+      targetDate,
+    });
+
+    if (snapshot.savingEntries.length > 0) {
+      await tx.insert(savingEntries).values(
+        snapshot.savingEntries.map((entry) => ({
+          weddingId: wedding.id,
+          amount: entry.amount,
+          source: entry.source,
+          entryDate: toPgDate(entry.entryDate),
+          note: entry.note,
+          createdBy: user.id,
+        })),
+      );
+    }
+
+    const categoriesToInsert =
+      snapshot.budgetCategories.length > 0
+        ? snapshot.budgetCategories.map((cat, idx) => ({
+            clientId: cat.id,
+            name: cat.name,
+            allocatedAmount: cat.allocatedAmount,
+            sortOrder: idx + 1,
+          }))
+        : DEFAULT_BUDGET_CATEGORIES.map((cat) => ({
+            clientId: "",
+            name: cat.name,
+            allocatedAmount: cat.allocatedAmount,
+            sortOrder: cat.sortOrder,
+          }));
+
+    const insertedCategories = await tx
+      .insert(budgetCategories)
+      .values(
+        categoriesToInsert.map((cat) => ({
+          weddingId: wedding.id,
+          name: cat.name,
+          allocatedAmount: cat.allocatedAmount,
+          sortOrder: cat.sortOrder,
+        })),
+      )
+      .returning();
+
+    const categoryIdMap = new Map<string, string>();
+    const categoryNameMap = new Map<string, string>();
+    insertedCategories.forEach((row, index) => {
+      const source = categoriesToInsert[index];
+      if (source?.clientId) {
+        categoryIdMap.set(source.clientId, row.id);
+      }
+      categoryNameMap.set(row.name.toLowerCase(), row.id);
+    });
+
+    const fallbackCategoryId = insertedCategories[0]?.id;
+
+    if (snapshot.expenses.length > 0 && fallbackCategoryId) {
+      await tx.insert(expenses).values(
+        snapshot.expenses.map((expense) => ({
+          weddingId: wedding.id,
+          categoryId:
+            categoryIdMap.get(expense.categoryId) ?? fallbackCategoryId,
+          title: expense.title,
+          amount: expense.amount,
+          paymentType: expense.paymentType,
+          expenseDate: toPgDate(expense.expenseDate),
+          note: expense.note,
+        })),
+      );
+    }
+
+    for (const vendor of snapshot.vendors) {
+      const matchedCategoryId =
+        categoryNameMap.get(vendor.category.toLowerCase()) ?? null;
+
+      const [insertedVendor] = await tx
+        .insert(vendors)
+        .values({
+          weddingId: wedding.id,
+          categoryId: matchedCategoryId,
+          name: vendor.name,
+          city: vendor.city,
+          initialEstimate: vendor.quotedPrice,
+          status: vendor.status,
+        })
+        .returning();
+
+      if (insertedVendor && (vendor.rating >= 1 || vendor.notes.trim().length > 0)) {
+        const clampedRating = Math.min(5, Math.max(1, Math.round(vendor.rating || 3)));
+        await tx.insert(vendorSurveys).values({
+          weddingId: wedding.id,
+          vendorId: insertedVendor.id,
+          quotedPrice: vendor.quotedPrice,
+          rating: clampedRating,
+          notes: vendor.notes,
+        });
+      }
+    }
+
+    await tx.insert(weddingConcepts).values({
+      weddingId: wedding.id,
+      themePreset: snapshot.concept.themePreset,
+      themeTitle: snapshot.concept.themeTitle,
+      styleTradition: snapshot.concept.styleNote,
+      guestEstimate: snapshot.concept.guestEstimate,
+    });
+
+    return wedding.id;
+  });
+
+  return c.json({ weddingId, alreadyMigrated: false }, 201);
+});
+
+// 6. Accept partner invite (atomic FOR UPDATE lock, max 2 members)
+apiApp.post("/invites/:code/accept", requireAuth, async (c) => {
+  const code = c.req.param("code")?.trim();
+  if (!code || code.length < 8 || code.length > 128) {
+    return c.json({ error: "Kode undangan tidak valid" }, 400);
+  }
+
+  const user = c.get("user");
+  const db = getDb();
+  const codeHash = sha256Hex(code);
+
+  const outcome = await db.transaction(async (tx) => {
+    const [invite] = await tx
+      .select()
+      .from(weddingInvites)
+      .where(
+        and(
+          eq(weddingInvites.codeHash, codeHash),
+          isNull(weddingInvites.usedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!invite) {
+      return { status: 404 as const, body: { error: "Kode undangan tidak ditemukan atau sudah digunakan" } };
+    }
+
+    if (invite.expiresAt.getTime() <= Date.now()) {
+      return { status: 410 as const, body: { error: "Kode undangan sudah kedaluwarsa" } };
+    }
+
+    // Lock the wedding row atomically to prevent race conditions exceeding 2 members
+    await tx.execute(
+      sql`SELECT id FROM weddings WHERE id = ${invite.weddingId} FOR UPDATE`,
+    );
+
+    const existingMembers = await tx
+      .select({ userId: weddingMembers.userId, role: weddingMembers.role })
+      .from(weddingMembers)
+      .where(eq(weddingMembers.weddingId, invite.weddingId));
+
+    const alreadyMember = existingMembers.find((m) => m.userId === user.id);
+    if (alreadyMember) {
+      return {
+        status: 200 as const,
+        body: {
+          weddingId: invite.weddingId,
+          role: alreadyMember.role,
+          alreadyMember: true,
+        },
+      };
+    }
+
+    if (existingMembers.length >= 2) {
+      return {
+        status: 409 as const,
+        body: { error: "Workspace sudah penuh (maksimal 2 pasangan)" },
+      };
+    }
+
+    await tx.insert(weddingMembers).values({
+      weddingId: invite.weddingId,
+      userId: user.id,
+      role: "partner",
+    });
+
+    const now = new Date();
+    // Mark current invite as used and invalidate any other active invites for this wedding
+    await tx
+      .update(weddingInvites)
+      .set({ usedAt: now })
+      .where(
+        and(
+          eq(weddingInvites.weddingId, invite.weddingId),
+          isNull(weddingInvites.usedAt),
+        ),
+      );
+
+    return {
+      status: 200 as const,
+      body: { weddingId: invite.weddingId, role: "partner", alreadyMember: false },
+    };
+  });
+
+  return c.json(outcome.body, outcome.status);
+});
+
+// Tenant-scoped wedding routes
+const weddingRoutes = new Hono<AppEnv>();
+weddingRoutes.use("*", requireAuth, requireWeddingMember);
+
+// 7. Create invite code
+weddingRoutes.post("/invites", async (c) => {
+  const weddingId = c.get("weddingId");
+  const user = c.get("user");
+  const db = getDb();
+
+  const code = randomBytes(16).toString("base64url");
+  const codeHash = sha256Hex(code);
+  const expiresAt = new Date(Date.now() + INVITE_TTL_MS);
+
+  await db.insert(weddingInvites).values({
+    weddingId,
+    codeHash,
+    expiresAt,
+    createdBy: user.id,
+  });
+
+  const baseUrl =
+    process.env.NEXT_PUBLIC_APP_URL?.trim() ||
+    process.env.BETTER_AUTH_URL?.trim() ||
+    "http://localhost:3000";
+
+  return c.json(
+    {
+      code,
+      inviteUrl: `${baseUrl.replace(/\/$/, "")}/invite/${code}`,
+      expiresAt: expiresAt.toISOString(),
+    },
+    201,
+  );
+});
+
+// 8. Savings goal & entries
+weddingRoutes.patch("/savings/goal", async (c) => {
+  const parsed = await parseJsonBody(c, UpdateSavingGoalBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const targetDate = parsed.data.targetDate
+    ? toPgDate(parsed.data.targetDate)
+    : parsed.data.targetDate === null
+      ? null
+      : undefined;
+
+  const [goal] = await db
+    .insert(savingGoals)
+    .values({
+      weddingId,
+      targetAmount: parsed.data.targetAmount,
+      targetDate: targetDate ?? null,
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: savingGoals.weddingId,
+      set: {
+        targetAmount: parsed.data.targetAmount,
+        ...(targetDate !== undefined ? { targetDate } : {}),
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+
+  return c.json({ goal });
+});
+
+weddingRoutes.post("/savings/entries", async (c) => {
+  const parsed = await parseJsonBody(c, CreateSavingEntryBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const user = c.get("user");
+  const db = getDb();
+
+  const [entry] = await db
+    .insert(savingEntries)
+    .values({
+      weddingId,
+      amount: parsed.data.amount,
+      source: parsed.data.source,
+      entryDate: toPgDate(parsed.data.entryDate),
+      note: parsed.data.note,
+      createdBy: user.id,
+    })
+    .returning();
+
+  return c.json({ entry }, 201);
+});
+
+weddingRoutes.delete("/savings/entries/:entryId", async (c) => {
+  const entryId = c.req.param("entryId");
+  if (!entryId || !isValidUuid(entryId)) {
+    return c.json({ error: "entryId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const deleted = await db
+    .delete(savingEntries)
+    .where(
+      and(eq(savingEntries.id, entryId), eq(savingEntries.weddingId, weddingId)),
+    )
+    .returning({ id: savingEntries.id });
+
+  if (deleted.length === 0) {
+    return c.json({ error: "Catatan tabungan tidak ditemukan" }, 404);
+  }
+
+  return c.json({ ok: true, id: entryId });
+});
+
+// 9. Budget categories
+weddingRoutes.post("/budget/categories", async (c) => {
+  const parsed = await parseJsonBody(c, CreateBudgetCategoryBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const [category] = await db
+    .insert(budgetCategories)
+    .values({
+      weddingId,
+      name: parsed.data.name,
+      allocatedAmount: parsed.data.allocatedAmount,
+      sortOrder: parsed.data.sortOrder ?? 0,
+    })
+    .returning();
+
+  return c.json({ category }, 201);
+});
+
+weddingRoutes.patch("/budget/categories/:categoryId", async (c) => {
+  const categoryId = c.req.param("categoryId");
+  if (!categoryId || !isValidUuid(categoryId)) {
+    return c.json({ error: "categoryId tidak valid" }, 400);
+  }
+
+  const parsed = await parseJsonBody(c, UpdateBudgetCategoryBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const [updated] = await db
+    .update(budgetCategories)
+    .set(parsed.data)
+    .where(
+      and(
+        eq(budgetCategories.id, categoryId),
+        eq(budgetCategories.weddingId, weddingId),
+      ),
+    )
+    .returning();
+
+  if (!updated) {
+    return c.json({ error: "Kategori budget tidak ditemukan" }, 404);
+  }
+
+  return c.json({ category: updated });
+});
+
+weddingRoutes.delete("/budget/categories/:categoryId", async (c) => {
+  const categoryId = c.req.param("categoryId");
+  if (!categoryId || !isValidUuid(categoryId)) {
+    return c.json({ error: "categoryId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const [relatedExpenses] = await db
+    .select({ total: count() })
+    .from(expenses)
+    .where(
+      and(
+        eq(expenses.categoryId, categoryId),
+        eq(expenses.weddingId, weddingId),
+      ),
+    );
+
+  if (Number(relatedExpenses?.total ?? 0) > 0) {
+    return c.json(
+      { error: "Kategori tidak dapat dihapus karena masih memiliki pengeluaran terkait" },
+      409,
+    );
+  }
+
+  const deleted = await db
+    .delete(budgetCategories)
+    .where(
+      and(
+        eq(budgetCategories.id, categoryId),
+        eq(budgetCategories.weddingId, weddingId),
+      ),
+    )
+    .returning({ id: budgetCategories.id });
+
+  if (deleted.length === 0) {
+    return c.json({ error: "Kategori budget tidak ditemukan" }, 404);
+  }
+
+  return c.json({ ok: true, id: categoryId });
+});
+
+// 10. Expenses
+weddingRoutes.post("/expenses", async (c) => {
+  const parsed = await parseJsonBody(c, CreateExpenseBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const data = parsed.data;
+
+  const [category] = await db
+    .select({ id: budgetCategories.id })
+    .from(budgetCategories)
+    .where(
+      and(
+        eq(budgetCategories.id, data.categoryId),
+        eq(budgetCategories.weddingId, weddingId),
+      ),
+    )
+    .limit(1);
+
+  if (!category) {
+    return c.json({ error: "Kategori budget tidak ditemukan pada workspace ini" }, 404);
+  }
+
+  if (data.vendorId) {
+    const [vendor] = await db
+      .select({ id: vendors.id })
+      .from(vendors)
+      .where(
+        and(eq(vendors.id, data.vendorId), eq(vendors.weddingId, weddingId)),
+      )
+      .limit(1);
+
+    if (!vendor) {
+      return c.json({ error: "Vendor tidak ditemukan pada workspace ini" }, 404);
+    }
+  }
+
+  if (data.receiptKey) {
+    try {
+      assertScopedStorageKey(weddingId, data.receiptKey);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "receiptKey tidak valid" },
+        400,
+      );
+    }
+  }
+
+  const [expense] = await db
+    .insert(expenses)
+    .values({
+      weddingId,
+      categoryId: data.categoryId,
+      vendorId: data.vendorId ?? null,
+      title: data.title,
+      amount: data.amount,
+      paymentType: data.paymentType,
+      expenseDate: toPgDate(data.expenseDate),
+      receiptKey: data.receiptKey ?? null,
+      note: data.note,
+    })
+    .returning();
+
+  return c.json({ expense }, 201);
+});
+
+weddingRoutes.delete("/expenses/:expenseId", async (c) => {
+  const expenseId = c.req.param("expenseId");
+  if (!expenseId || !isValidUuid(expenseId)) {
+    return c.json({ error: "expenseId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const deleted = await db
+    .delete(expenses)
+    .where(and(eq(expenses.id, expenseId), eq(expenses.weddingId, weddingId)))
+    .returning({ id: expenses.id });
+
+  if (deleted.length === 0) {
+    return c.json({ error: "Pengeluaran tidak ditemukan" }, 404);
+  }
+
+  return c.json({ ok: true, id: expenseId });
+});
+
+// 11. Vendors & Surveys
+weddingRoutes.post("/vendors", async (c) => {
+  const parsed = await parseJsonBody(c, CreateVendorBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const data = parsed.data;
+
+  if (data.categoryId) {
+    const [category] = await db
+      .select({ id: budgetCategories.id })
+      .from(budgetCategories)
+      .where(
+        and(
+          eq(budgetCategories.id, data.categoryId),
+          eq(budgetCategories.weddingId, weddingId),
+        ),
+      )
+      .limit(1);
+
+    if (!category) {
+      return c.json({ error: "Kategori budget tidak ditemukan pada workspace ini" }, 404);
+    }
+  }
+
+  const [vendor] = await db
+    .insert(vendors)
+    .values({
+      weddingId,
+      categoryId: data.categoryId ?? null,
+      name: data.name,
+      city: data.city,
+      contact: data.contact,
+      initialEstimate: data.initialEstimate ?? null,
+      status: data.status,
+      surveyScheduledAt: data.surveyScheduledAt
+        ? new Date(data.surveyScheduledAt)
+        : null,
+    })
+    .returning();
+
+  return c.json({ vendor }, 201);
+});
+
+weddingRoutes.patch("/vendors/:vendorId", async (c) => {
+  const vendorId = c.req.param("vendorId");
+  if (!vendorId || !isValidUuid(vendorId)) {
+    return c.json({ error: "vendorId tidak valid" }, 400);
+  }
+
+  const parsed = await parseJsonBody(c, UpdateVendorBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const data = parsed.data;
+
+  if (data.categoryId) {
+    const [category] = await db
+      .select({ id: budgetCategories.id })
+      .from(budgetCategories)
+      .where(
+        and(
+          eq(budgetCategories.id, data.categoryId),
+          eq(budgetCategories.weddingId, weddingId),
+        ),
+      )
+      .limit(1);
+
+    if (!category) {
+      return c.json({ error: "Kategori budget tidak ditemukan pada workspace ini" }, 404);
+    }
+  }
+
+  const [updated] = await db
+    .update(vendors)
+    .set({
+      ...(data.categoryId !== undefined ? { categoryId: data.categoryId } : {}),
+      ...(data.name !== undefined ? { name: data.name } : {}),
+      ...(data.city !== undefined ? { city: data.city } : {}),
+      ...(data.contact !== undefined ? { contact: data.contact } : {}),
+      ...(data.initialEstimate !== undefined
+        ? { initialEstimate: data.initialEstimate }
+        : {}),
+      ...(data.status !== undefined ? { status: data.status } : {}),
+      ...(data.surveyScheduledAt !== undefined
+        ? {
+            surveyScheduledAt: data.surveyScheduledAt
+              ? new Date(data.surveyScheduledAt)
+              : null,
+          }
+        : {}),
+    })
+    .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
+    .returning();
+
+  if (!updated) {
+    return c.json({ error: "Vendor tidak ditemukan" }, 404);
+  }
+
+  return c.json({ vendor: updated });
+});
+
+weddingRoutes.delete("/vendors/:vendorId", async (c) => {
+  const vendorId = c.req.param("vendorId");
+  if (!vendorId || !isValidUuid(vendorId)) {
+    return c.json({ error: "vendorId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const deleted = await db
+    .delete(vendors)
+    .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
+    .returning({ id: vendors.id });
+
+  if (deleted.length === 0) {
+    return c.json({ error: "Vendor tidak ditemukan" }, 404);
+  }
+
+  return c.json({ ok: true, id: vendorId });
+});
+
+weddingRoutes.post("/vendors/:vendorId/surveys", async (c) => {
+  const vendorId = c.req.param("vendorId");
+  if (!vendorId || !isValidUuid(vendorId)) {
+    return c.json({ error: "vendorId tidak valid" }, 400);
+  }
+
+  const parsed = await parseJsonBody(c, CreateVendorSurveyBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const [vendor] = await db
+    .select({ id: vendors.id })
+    .from(vendors)
+    .where(and(eq(vendors.id, vendorId), eq(vendors.weddingId, weddingId)))
+    .limit(1);
+
+  if (!vendor) {
+    return c.json({ error: "Vendor tidak ditemukan" }, 404);
+  }
+
+  for (const key of parsed.data.attachmentKeys) {
+    try {
+      assertScopedStorageKey(weddingId, key);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : "Lampiran tidak valid" },
+        400,
+      );
+    }
+  }
+
+  const [survey] = await db
+    .insert(vendorSurveys)
+    .values({
+      weddingId,
+      vendorId,
+      packageName: parsed.data.packageName,
+      quotedPrice: parsed.data.quotedPrice ?? null,
+      pros: parsed.data.pros,
+      cons: parsed.data.cons,
+      rating: parsed.data.rating,
+      notes: parsed.data.notes,
+      attachmentKeys: parsed.data.attachmentKeys,
+    })
+    .returning();
+
+  return c.json({ survey }, 201);
+});
+
+// 12. Wedding Concept
+weddingRoutes.patch("/concept", async (c) => {
+  const parsed = await parseJsonBody(c, UpdateConceptBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const data = parsed.data;
+
+  const [concept] = await db
+    .insert(weddingConcepts)
+    .values({
+      weddingId,
+      themePreset: data.themePreset ?? "navy-gold",
+      themeTitle: data.themeTitle ?? "",
+      styleTradition: data.styleTradition ?? "",
+      paletteHexes: data.paletteHexes ?? [],
+      guestEstimate: data.guestEstimate ?? null,
+      priorities: data.priorities ?? [],
+      referenceLinks: data.referenceLinks ?? [],
+      updatedAt: new Date(),
+    })
+    .onConflictDoUpdate({
+      target: weddingConcepts.weddingId,
+      set: {
+        ...(data.themePreset !== undefined ? { themePreset: data.themePreset } : {}),
+        ...(data.themeTitle !== undefined ? { themeTitle: data.themeTitle } : {}),
+        ...(data.styleTradition !== undefined
+          ? { styleTradition: data.styleTradition }
+          : {}),
+        ...(data.paletteHexes !== undefined
+          ? { paletteHexes: data.paletteHexes }
+          : {}),
+        ...(data.guestEstimate !== undefined
+          ? { guestEstimate: data.guestEstimate }
+          : {}),
+        ...(data.priorities !== undefined ? { priorities: data.priorities } : {}),
+        ...(data.referenceLinks !== undefined
+          ? { referenceLinks: data.referenceLinks }
+          : {}),
+        updatedAt: new Date(),
+      },
+    })
+    .returning();
+
+  return c.json({ concept });
+});
+
+// 13. Private R2 Uploads (presign PUT & GET)
+weddingRoutes.post("/uploads/presign", async (c) => {
+  const parsed = await parseJsonBody(c, PresignUploadBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const validation = validateUploadRequest({
+    fileName: parsed.data.fileName,
+    contentType: parsed.data.contentType,
+    sizeBytes: parsed.data.sizeBytes,
+  });
+
+  if (!validation.ok) {
+    return c.json({ error: validation.error }, 400);
+  }
+
+  if (!isR2Configured()) {
+    return c.json({ error: "Storage R2 belum dikonfigurasi (.env)" }, 503);
+  }
+
+  const weddingId = c.get("weddingId");
+  const result = await createPresignedUploadUrl({
+    weddingId,
+    folder: parsed.data.folder,
+    fileName: parsed.data.fileName,
+    contentType: parsed.data.contentType,
+    sizeBytes: parsed.data.sizeBytes,
+  });
+
+  return c.json(result, 200);
+});
+
+weddingRoutes.post("/uploads/download", async (c) => {
+  const parsed = await parseJsonBody(c, DownloadUploadBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+
+  try {
+    assertScopedStorageKey(weddingId, parsed.data.key);
+  } catch (err) {
+    const status = err instanceof StorageScopeError ? 403 : 400;
+    return c.json(
+      { error: err instanceof Error ? err.message : "Akses file ditolak" },
+      status,
+    );
+  }
+
+  if (!isR2Configured()) {
+    return c.json({ error: "Storage R2 belum dikonfigurasi (.env)" }, 503);
+  }
+
+  const result = await createPresignedDownloadUrl({
+    weddingId,
+    key: parsed.data.key,
+  });
+
+  return c.json(result, 200);
+});
+
+// 14. Authenticated AI Chat + Human-in-the-Loop Drafts
+weddingRoutes.post("/ai/chat", async (c) => {
+  const parsed = await parseJsonBody(c, AuthAiChatBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const user = c.get("user");
+  const db = getDb();
+
+  const startOfDay = new Date();
+  startOfDay.setUTCHours(0, 0, 0, 0);
+
+  const [quotaRow] = await db
+    .select({ total: count() })
+    .from(aiChatMessages)
+    .where(
+      and(
+        eq(aiChatMessages.weddingId, weddingId),
+        eq(aiChatMessages.role, "user"),
+        gte(aiChatMessages.createdAt, startOfDay),
+      ),
+    );
+
+  const usedToday = Number(quotaRow?.total ?? 0);
+  if (usedToday >= AI_DAILY_QUOTA) {
+    return c.json(
+      {
+        error: `Kuota harian AI tercapai (maksimal ${AI_DAILY_QUOTA} pesan per hari)`,
+        remainingQuota: 0,
+      },
+      429,
+    );
+  }
+
+  const [contextSummary, recentMessages] = await Promise.all([
+    buildWeddingContextSummary(weddingId),
+    db
+      .select({
+        role: aiChatMessages.role,
+        content: aiChatMessages.content,
+      })
+      .from(aiChatMessages)
+      .where(eq(aiChatMessages.weddingId, weddingId))
+      .orderBy(desc(aiChatMessages.createdAt))
+      .limit(10),
+  ]);
+
+  const history = recentMessages.reverse();
+
+  const aiResult = await generateWeddingAiReply({
+    message: parsed.data.message,
+    contextSummary,
+    history,
+  });
+
+  const saved = await db.transaction(async (tx) => {
+    await tx.insert(aiChatMessages).values({
+      weddingId,
+      userId: user.id,
+      role: "user",
+      content: parsed.data.message,
+    });
+
+    const [assistantMsg] = await tx
+      .insert(aiChatMessages)
+      .values({
+        weddingId,
+        userId: user.id,
+        role: "assistant",
+        content: aiResult.reply,
+      })
+      .returning();
+
+    if (!assistantMsg) {
+      throw new Error("Gagal menyimpan pesan asisten AI");
+    }
+
+    let persistedDraft: {
+      id: string;
+      actionType: string;
+      payload: Record<string, unknown>;
+    } | null = null;
+
+    if (aiResult.draft) {
+      const validatedDraft = AiActionDraftSchema.safeParse(aiResult.draft);
+      if (validatedDraft.success) {
+        const [draftRow] = await tx
+          .insert(aiActionDrafts)
+          .values({
+            weddingId,
+            messageId: assistantMsg.id,
+            actionType: validatedDraft.data.actionType,
+            payloadJson: validatedDraft.data.payload as Record<string, unknown>,
+            status: "pending",
+          })
+          .returning();
+
+        if (draftRow) {
+          persistedDraft = {
+            id: draftRow.id,
+            actionType: draftRow.actionType,
+            payload: draftRow.payloadJson,
+          };
+        }
+      }
+    }
+
+    return {
+      messageId: assistantMsg.id,
+      draft: persistedDraft,
+    };
+  });
+
+  return c.json({
+    messageId: saved.messageId,
+    reply: aiResult.reply,
+    draft: saved.draft,
+    remainingQuota: Math.max(0, AI_DAILY_QUOTA - (usedToday + 1)),
+    mode: aiResult.mode,
+  });
+});
+
+weddingRoutes.post("/ai/drafts/:draftId/confirm", async (c) => {
+  const draftId = c.req.param("draftId");
+  if (!draftId || !isValidUuid(draftId)) {
+    return c.json({ error: "draftId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const user = c.get("user");
+  const db = getDb();
+
+  let outcome:
+    | { status: 200; body: { ok: true; actionType: string; recordId: string } }
+    | { status: 400 | 404 | 409; body: { error: string } };
+  try {
+    outcome = await db.transaction(async (tx) => {
+    // Atomically claim the pending draft inside the transaction to prevent double-click race conditions
+    const [draft] = await tx
+      .update(aiActionDrafts)
+      .set({
+        status: "confirmed",
+        confirmedBy: user.id,
+        confirmedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(aiActionDrafts.id, draftId),
+          eq(aiActionDrafts.weddingId, weddingId),
+          eq(aiActionDrafts.status, "pending"),
+        ),
+      )
+      .returning();
+
+    if (!draft) {
+      const [existing] = await tx
+        .select({ status: aiActionDrafts.status })
+        .from(aiActionDrafts)
+        .where(
+          and(
+            eq(aiActionDrafts.id, draftId),
+            eq(aiActionDrafts.weddingId, weddingId),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        return { status: 404 as const, body: { error: "Draf AI tidak ditemukan" } };
+      }
+
+      return {
+        status: 409 as const,
+        body: { error: "Draf AI sudah dikonfirmasi atau dibatalkan" },
+      };
+    }
+
+    const validated = AiActionDraftSchema.safeParse({
+      actionType: draft.actionType,
+      payload: draft.payloadJson,
+    });
+
+    if (!validated.success) {
+      throw new Error("INVALID_AI_DRAFT_PAYLOAD");
+    }
+
+    const action = validated.data;
+    let recordId = "";
+
+    switch (action.actionType) {
+      case "create_saving": {
+        const [entry] = await tx
+          .insert(savingEntries)
+          .values({
+            weddingId,
+            amount: action.payload.amount,
+            source: action.payload.source,
+            entryDate: toPgDate(action.payload.entryDate),
+            note: action.payload.note,
+            createdBy: user.id,
+          })
+          .returning({ id: savingEntries.id });
+        recordId = entry?.id ?? "";
+        break;
+      }
+      case "create_expense": {
+        const existingCategories = await tx
+          .select({ id: budgetCategories.id, name: budgetCategories.name })
+          .from(budgetCategories)
+          .where(eq(budgetCategories.weddingId, weddingId))
+          .orderBy(asc(budgetCategories.sortOrder));
+
+        let resolvedCategoryId: string | undefined;
+
+        if (action.payload.categoryId) {
+          resolvedCategoryId = existingCategories.find(
+            (cat) => cat.id === action.payload.categoryId,
+          )?.id;
+        }
+        if (!resolvedCategoryId && action.payload.categoryName) {
+          const targetName = action.payload.categoryName.toLowerCase();
+          resolvedCategoryId = existingCategories.find(
+            (cat) => cat.name.toLowerCase() === targetName,
+          )?.id;
+        }
+        if (!resolvedCategoryId) {
+          resolvedCategoryId = existingCategories[0]?.id;
+        }
+        if (!resolvedCategoryId) {
+          const [createdCat] = await tx
+            .insert(budgetCategories)
+            .values({
+              weddingId,
+              name: action.payload.categoryName || "Lain-lain",
+              allocatedAmount: 0,
+              sortOrder: 1,
+            })
+            .returning({ id: budgetCategories.id });
+          resolvedCategoryId = createdCat?.id;
+        }
+
+        if (!resolvedCategoryId) {
+          throw new Error("Kategori budget tidak tersedia");
+        }
+
+        const [expense] = await tx
+          .insert(expenses)
+          .values({
+            weddingId,
+            categoryId: resolvedCategoryId,
+            title: action.payload.title,
+            amount: action.payload.amount,
+            paymentType: action.payload.paymentType,
+            expenseDate: toPgDate(action.payload.expenseDate),
+            note: action.payload.note,
+          })
+          .returning({ id: expenses.id });
+        recordId = expense?.id ?? "";
+        break;
+      }
+      case "create_vendor": {
+        const existingCategories = await tx
+          .select({ id: budgetCategories.id, name: budgetCategories.name })
+          .from(budgetCategories)
+          .where(eq(budgetCategories.weddingId, weddingId));
+
+        const matchedCat = existingCategories.find(
+          (cat) =>
+            cat.name.toLowerCase() === action.payload.category.toLowerCase(),
+        );
+
+        const [vendor] = await tx
+          .insert(vendors)
+          .values({
+            weddingId,
+            categoryId: matchedCat?.id ?? null,
+            name: action.payload.name,
+            city: action.payload.city,
+            initialEstimate: action.payload.quotedPrice,
+            status: action.payload.status,
+          })
+          .returning({ id: vendors.id });
+        recordId = vendor?.id ?? "";
+        break;
+      }
+      case "update_concept": {
+        const [concept] = await tx
+          .insert(weddingConcepts)
+          .values({
+            weddingId,
+            themePreset: action.payload.themePreset ?? "navy-gold",
+            themeTitle: action.payload.themeTitle ?? "",
+            styleTradition: action.payload.styleNote ?? "",
+            guestEstimate: action.payload.guestEstimate ?? null,
+            updatedAt: new Date(),
+          })
+          .onConflictDoUpdate({
+            target: weddingConcepts.weddingId,
+            set: {
+              ...(action.payload.themePreset !== undefined
+                ? { themePreset: action.payload.themePreset }
+                : {}),
+              ...(action.payload.themeTitle !== undefined
+                ? { themeTitle: action.payload.themeTitle }
+                : {}),
+              ...(action.payload.styleNote !== undefined
+                ? { styleTradition: action.payload.styleNote }
+                : {}),
+              ...(action.payload.guestEstimate !== undefined
+                ? { guestEstimate: action.payload.guestEstimate }
+                : {}),
+              updatedAt: new Date(),
+            },
+          })
+          .returning({ weddingId: weddingConcepts.weddingId });
+        recordId = concept?.weddingId ?? weddingId;
+        break;
+      }
+    }
+
+    return {
+      status: 200 as const,
+      body: {
+        ok: true,
+        actionType: action.actionType,
+        recordId,
+      },
+    };
+  });
+  } catch (err) {
+    if (err instanceof Error && err.message === "INVALID_AI_DRAFT_PAYLOAD") {
+      return c.json(
+        { error: "Payload draf AI tidak lolos validasi keamanan" },
+        400,
+      );
+    }
+    throw err;
+  }
+
+  return c.json(outcome.body, outcome.status);
+});
+
+weddingRoutes.post("/ai/drafts/:draftId/cancel", async (c) => {
+  const draftId = c.req.param("draftId");
+  if (!draftId || !isValidUuid(draftId)) {
+    return c.json({ error: "draftId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const updated = await db
+    .update(aiActionDrafts)
+    .set({ status: "cancelled" })
+    .where(
+      and(
+        eq(aiActionDrafts.id, draftId),
+        eq(aiActionDrafts.weddingId, weddingId),
+        eq(aiActionDrafts.status, "pending"),
+      ),
+    )
+    .returning({ id: aiActionDrafts.id });
+
+  if (updated.length === 0) {
+    const [existing] = await db
+      .select({ status: aiActionDrafts.status })
+      .from(aiActionDrafts)
+      .where(
+        and(
+          eq(aiActionDrafts.id, draftId),
+          eq(aiActionDrafts.weddingId, weddingId),
+        ),
+      )
+      .limit(1);
+
+    if (!existing) {
+      return c.json({ error: "Draf AI tidak ditemukan" }, 404);
+    }
+
+    return c.json({ error: "Draf AI sudah diproses sebelumnya" }, 409);
+  }
+
+  return c.json({ ok: true, id: draftId });
+});
+
+apiApp.route("/weddings/:weddingId", weddingRoutes);

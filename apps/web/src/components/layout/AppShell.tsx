@@ -19,6 +19,7 @@ import { MilestoneCelebration } from "@/components/features/home/MilestoneCelebr
 import { QuickRecordModal } from "@/components/features/home/QuickRecordModal";
 import { CoupleInviteModal } from "@/components/features/home/CoupleInviteModal";
 import { AiConciergePanel } from "@/components/features/ai/AiConciergePanel";
+import { useGuestWorkspace } from "@/lib/guest-store";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
@@ -31,11 +32,18 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const { mode, memberCount } = useGuestWorkspace();
   const [quickOpen, setQuickOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [aiSheetOpen, setAiSheetOpen] = useState(false);
 
   const logoHref = pathname === "/home" ? "/" : "/home";
+  const isAuthenticated = mode === "authenticated";
+  const statusPillText = isAuthenticated
+    ? memberCount >= 2
+      ? "Tersinkron berdua · Ruang pasangan"
+      : "Tersinkron · Undang pasangan →"
+    : "Mode tamu · Simpan & undang pasangan →";
 
   return (
     <div className="relative min-h-screen overflow-x-clip bg-canvas pb-28 text-ink-primary md:pb-32">
@@ -72,14 +80,19 @@ export function AppShell({ children }: { children: ReactNode }) {
               </span>
             </Link>
 
-            {/* Calm Guest Pill */}
+            {/* Dynamic Session / Guest Pill */}
             <button
               type="button"
               onClick={() => setInviteOpen(true)}
               className="hidden min-h-[38px] items-center gap-2 rounded-full border border-brand-border-accent bg-white/85 px-3.5 text-xs font-medium text-ink-secondary shadow-sm transition-colors hover:bg-brand-accent-tint hover:text-brand-primary lg:inline-flex"
             >
-              <span className="h-2 w-2 rounded-full bg-brand-accent" />
-              <span>Mode tamu · Simpan &amp; undang pasangan →</span>
+              <span
+                className={cn(
+                  "h-2 w-2 rounded-full",
+                  isAuthenticated ? "bg-emerald-500" : "bg-brand-accent",
+                )}
+              />
+              <span>{statusPillText}</span>
             </button>
           </div>
 
@@ -264,7 +277,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 type="button"
                 onClick={() => setAiSheetOpen(false)}
                 aria-label="Tutup Asisten Nikahin"
-                className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full text-ink-secondary hover:bg-brand-tint hover:text-brand-primary"
+                className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-brand-tint hover:text-brand-primary"
               >
                 <X className="h-5 w-5" />
               </button>

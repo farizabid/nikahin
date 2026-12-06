@@ -6,17 +6,17 @@
 
 ## 1. Status Terkini (Per 2026-12-06)
 - **Nama Brand Final (Terkunci):** **Nikah*in*** · **Tagline:** *Nikahin tanpa ribet*
-- **Fase Aktif:** **Tahap 1 (`FOUND-1` & `FOUND-2` + Pengalaman Inti `/` → `/mulai` → `/home` v2 Spatial) SELESAI & SIAP UJI** → Menunggu hasil tes user di browser/HP, lalu lanjut Sinkronisasi Notion & Sprint 1 Backend (`ST-01`–`ST-06`).
+- **Fase Aktif:** **Tahap 2 Full-Stack Core (`FOUND-1` & `FOUND-2` `Done`; `ST-01`–`ST-10` `In QA`) SELESAI & LOLOS QA KODE/KEAMANAN** → Menunggu aktivasi `.env` live (`DATABASE_URL`, `GEMINI_API_KEY`, opsional `GOOGLE_CLIENT_ID`/`R2_*`) untuk live staging E2E & deploy produksi.
 - **Desain Terkunci di Penpot (`Nikahin — Home v2 (2026 Spatial)`):**
-  - Tanpa sidebar kotak & tanpa 4 kotak menu: **Floating Liquid-Glass Dock** + tombol orb AI **`✦`**, Hero Melati-Gold Romantis (`Great Vibes` + countdown), **Twin-Ring Gold Progress Halo**, real photo Vendor Shortlist, & **4 Preset Tema Terkurasi** (`navy-gold`, `sage-ivory`, `burgundy-gold`, `blush-champagne`) dengan efek *View Transitions Circular Ripple*.
-- **Yang Sudah Berjalan & Terverifikasi (Tahap 1):**
-  - Monorepo `pnpm` + Turborepo: `@repo/config`, `@repo/validation` (Zod v3), `@repo/domain` (**23/23 unit test Vitest lolos**), `@repo/db` (12 tabel Drizzle PostgreSQL), `@repo/web` (Next.js 15 App Router, `typecheck` 0 error, `next build` 10/10 halaman lolos).
-  - Infra & CI (`FOUND-2`): `docker-compose.yml` (Postgres 16 + MinIO private bucket), `.env.example` (termasuk Google OAuth), `.github/workflows/ci.yml`.
-  - Fitur Live (Mode Tamu persisten `localStorage`): `/` (Intro animasi + modal `Tentang Nikahin` & `Masuk` Google 1-klik), `/mulai` (form 3 isian + kartu pratinjau hidup), `/home` (Home v2 Spatial + Quick Catat + Asisten AI lokal dengan Kartu Preview Konfirmasi wajib + Selebrasi Melati khusus milestone `25%/50%/75%/100%`), `/tabungan`, `/budget`, `/vendor`, `/konsep`, & PWA `manifest.webmanifest`.
-- **Langkah Berikutnya:**
-  1. User uji alur langsung di `http://localhost:3000` (atau HP via Wi-Fi) & berikan feedback.
-  2. Sinkronkan Notion (`Jira`, `Tosca QA`, `Confluence`) ke **Pivot v2 — Nikah*in*** (`FOUND-1` & `FOUND-2` → Done).
-  3. Masuk **Sprint 1 Backend & Persistence (`ST-01`–`ST-06`):** Better Auth (Google OAuth + Email), `POST /api/v1/weddings/migrate-guest`, API Tabungan/Budget/Pengeluaran, & upload bukti bayar privat R2.
+  - Tanpa sidebar kotak & tanpa 4 kotak menu: **Floating Liquid-Glass Dock** (mobile simetris 5-slot: `Beranda · Tabungan · [✦ AI] · Budget · Vendor`), Hero Melati-Gold Romantis (`Great Vibes` + countdown), **Twin-Ring Gold Progress Halo**, real photo Vendor Shortlist, & **4 Preset Tema Terkurasi** (`navy-gold`, `sage-ivory`, `burgundy-gold`, `blush-champagne`) dengan *View Transitions Circular Ripple*.
+- **Yang Sudah Berjalan & Terverifikasi (Tahap 1 + Tahap 2):**
+  - Monorepo `pnpm` + Turborepo: `@repo/config`, `@repo/validation` (Zod v3), `@repo/domain` (**23/23 Vitest pass**), `@repo/db` (12 tabel Drizzle + 4 tabel Better Auth PG + `client.ts` + `drizzle.config.ts`), `@repo/api` (Hono `/api/v1/*`, Better Auth Google OAuth + Email + Bearer, migrasi tamu idempoten, `FOR UPDATE` invite maks 2, R2/MinIO presigned upload `<=5MB`, **Real Gemini 2.5 Flash `@google/genai`** dengan 4 whitelist tool draf + atomic double-confirm guard + kuota 50/hari, **9/9 security test pass**), & `@repo/web` (Next.js 15 App Router, 5/5 package `typecheck` **0 error**, `next build` **10/10 halaman + 3 dynamic route lolos**).
+  - Fitur Frontend Terhubung: Hybrid Guest (`localStorage`) + Authenticated (`Better Auth` + auto `migrate-guest`), Real AI Concierge Panel (`Gemini 2.5 Flash` + fallback parser lokal + Kartu Preview Konfirmasi wajib), `/invite/[code]`, komparasi 2–3 vendor berdampingan (`ST-08`), & tautan referensi konsep anti-XSS (`ST-09`).
+  - QA Formal & Notion Sync: QA Tahap 1 **PASS**, QA Tahap 2 **PASS (0 defect)**; live smoke `http://localhost:3000/api/v1/health` (`200`), `/api/v1/weddings/me` (`401`), `/api/v1/ai/guest-chat` (`200`); Jira Board (`FOUND-1`/`FOUND-2` `Done`, `ST-01`–`ST-10` `In QA`) & 12 Test Case Tosca QA tersinkron ke Pivot v2.
+- **Langkah Berikutnya (Menuju Ready to Deploy & `Done`):**
+  1. Isi `.env` dengan `GEMINI_API_KEY` (Google AI Studio), `DATABASE_URL` (Docker `docker compose up -d` atau Neon Postgres) + `BETTER_AUTH_SECRET`, serta opsional `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` & Cloudflare R2.
+  2. Jalankan `pnpm --filter @repo/db db:push` & verifikasi live E2E (login Google/Email → migrasi tamu → chat Gemini 2.5 Flash → konfirmasi draf ke DB → undang pasangan).
+  3. Geser `ST-01`–`ST-10` & Tosca QA dari `In QA` → **`Done` / `Pass`** lalu deploy ke Vercel/Cloudflare Pages.
 
 ---
 

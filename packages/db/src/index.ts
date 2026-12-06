@@ -1,4 +1,26 @@
-import * as schema from "./schema";
+import * as appSchema from "./schema";
+import { authSchema } from "./auth-schema";
 
-export { schema };
+export const schema = {
+  ...appSchema,
+  ...authSchema,
+};
+
 export * from "./schema";
+export * from "./auth-schema";
+export * from "./client";
+export {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";

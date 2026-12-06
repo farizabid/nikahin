@@ -100,7 +100,7 @@ export function MilestoneCelebration() {
               type="button"
               onClick={dismissMilestone}
               aria-label="Tutup ucapan milestone"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-brand-tint hover:text-brand-primary"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-brand-tint hover:text-brand-primary"
             >
               <X className="h-4 w-4" />
             </button>

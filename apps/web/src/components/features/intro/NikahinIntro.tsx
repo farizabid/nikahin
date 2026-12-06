@@ -12,7 +12,10 @@ import {
   X,
   ArrowRight,
   RotateCcw,
+  Loader2,
 } from "lucide-react";
+import { authClient } from "@/lib/auth-client";
+import { getHealth, type HealthStatus } from "@/lib/api-client";
 
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 const seg = (t: number, s: number, e: number): number => clamp((t - s) / (e - s));
@@ -60,10 +63,16 @@ const PILLARS = [
 export function NikahinIntro() {
   const router = useRouter();
   const [activeModal, setActiveModal] = useState<IntroModalType>(null);
+  const [authTab, setAuthTab] = useState<"signin" | "signup">("signin");
   const [isLeaving, setIsLeaving] = useState(false);
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  const [loginTone, setLoginTone] = useState<"error" | "info">("error");
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const healthFetchedRef = useRef(false);
 
   const sunbeamRef = useRef<HTMLDivElement>(null);
   const groomRigRef = useRef<HTMLDivElement>(null);
@@ -109,6 +118,14 @@ export function NikahinIntro() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (activeModal !== "login" || healthFetchedRef.current) return;
+    healthFetchedRef.current = true;
+    void getHealth().then((res) => {
+      if (res) setHealth(res);
+    });
+  }, [activeModal]);
 
   useEffect(() => {
     const cvBack = cvBackRef.current;
@@ -508,14 +525,117 @@ export function NikahinIntro() {
     };
   }, []);
 
-  const handleDemoEmailLogin = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleGoogleSignIn = async () => {
+    if (isAuthLoading) return;
+    setLoginNotice(null);
+
+    if (health && !health.dbConfigured) {
+      setLoginTone("info");
+      setLoginNotice(
+        "Database server belum terhubung di lingkungan ini. Kamu tetap bisa langsung memakai seluruh fitur Nikahin di Mode Tamu tanpa daftar.",
+      );
+      return;
+    }
+
+    if (health && !health.googleAuthConfigured) {
+      setLoginTone("info");
+      setLoginNotice(
+        "Login Google OAuth belum dikonfigurasi di server (.env). Silakan masuk atau daftar dengan email di bawah, atau coba dulu tanpa daftar.",
+      );
+      return;
+    }
+
+    setIsAuthLoading(true);
+    try {
+      const res = await authClient.signIn.social({
+        provider: "google",
+        callbackURL: "/home",
+      });
+      if (res?.error) {
+        setLoginTone("error");
+        setLoginNotice(
+          res.error.message ||
+            "Gagal memulai masuk dengan Google. Coba gunakan email atau lanjut tanpa daftar.",
+        );
+      }
+    } catch {
+      setLoginTone("info");
+      setLoginNotice(
+        "Layanan login Google belum aktif di server ini. Gunakan email atau coba dulu di Mode Tamu.",
+      );
+    } finally {
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleEmailAuth = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) {
+    if (isAuthLoading) return;
+
+    const trimmedEmail = email.trim();
+    const trimmedName = displayName.trim();
+
+    if (!trimmedEmail || !password.trim()) {
+      setLoginTone("error");
       setLoginNotice("Lengkapi email dan kata sandi terlebih dahulu.");
       return;
     }
+
+    if (authTab === "signup" && password.length < 8) {
+      setLoginTone("error");
+      setLoginNotice("Kata sandi minimal 8 karakter untuk mendaftar akun baru.");
+      return;
+    }
+
+    if (health && !health.dbConfigured) {
+      setLoginTone("info");
+      setLoginNotice(
+        "Database server belum terhubung. Kamu tetap bisa klik 'Coba dulu tanpa daftar' untuk memakai Nikahin di Mode Tamu.",
+      );
+      return;
+    }
+
     setLoginNotice(null);
-    navigateSmoothly("/home");
+    setIsAuthLoading(true);
+
+    try {
+      if (authTab === "signup") {
+        const res = await authClient.signUp.email({
+          email: trimmedEmail,
+          password,
+          name: trimmedName || trimmedEmail.split("@")[0] || "Pasangan Nikahin",
+        });
+        if (res?.error) {
+          setLoginTone("error");
+          setLoginNotice(
+            res.error.message ||
+              "Pendaftaran gagal. Pastikan email belum terdaftar.",
+          );
+          return;
+        }
+      } else {
+        const res = await authClient.signIn.email({
+          email: trimmedEmail,
+          password,
+        });
+        if (res?.error) {
+          setLoginTone("error");
+          setLoginNotice(
+            res.error.message || "Email atau kata sandi tidak sesuai.",
+          );
+          return;
+        }
+      }
+
+      navigateSmoothly("/home");
+    } catch {
+      setLoginTone("info");
+      setLoginNotice(
+        "Server autentikasi belum tersedia saat ini. Kamu tetap bisa lanjut memakai Mode Tamu.",
+      );
+    } finally {
+      setIsAuthLoading(false);
+    }
   };
 
   return (
@@ -901,30 +1021,75 @@ export function NikahinIntro() {
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[#9A7124]">
-                      Selamat Datang Kembali
+                      {authTab === "signin"
+                        ? "Selamat Datang Kembali"
+                        : "Simpan Ruang Pernikahan"}
                     </p>
                     <h2
                       id="login-modal-title"
                       className="mt-1 font-serif text-3xl font-semibold text-[#122344]"
                     >
-                      Masuk ke ruang kalian
+                      {authTab === "signin"
+                        ? "Masuk ke ruang kalian"
+                        : "Daftar akun Nikahin"}
                     </h2>
                   </div>
                   <button
                     type="button"
                     onClick={() => setActiveModal(null)}
                     aria-label="Tutup modal masuk"
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#4E5C75] transition-colors hover:bg-[#EEF2F9] hover:text-[#122344]"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#4E5C75] transition-colors hover:bg-[#EEF2F9] hover:text-[#122344] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52]"
                   >
                     <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                {/* Mode Switcher: Masuk / Daftar */}
+                <div
+                  role="tablist"
+                  aria-label="Pilih mode autentikasi"
+                  className="mt-5 grid grid-cols-2 gap-1 rounded-2xl bg-[#EEF2F9] p-1"
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authTab === "signin"}
+                    onClick={() => {
+                      setAuthTab("signin");
+                      setLoginNotice(null);
+                    }}
+                    className={`min-h-[44px] rounded-xl text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52] ${
+                      authTab === "signin"
+                        ? "bg-white text-[#122344] shadow-sm"
+                        : "text-[#526078] hover:text-[#122344]"
+                    }`}
+                  >
+                    Masuk
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={authTab === "signup"}
+                    onClick={() => {
+                      setAuthTab("signup");
+                      setLoginNotice(null);
+                    }}
+                    className={`min-h-[44px] rounded-xl text-xs font-semibold transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52] ${
+                      authTab === "signup"
+                        ? "bg-white text-[#122344] shadow-sm"
+                        : "text-[#526078] hover:text-[#122344]"
+                    }`}
+                  >
+                    Daftar Baru
                   </button>
                 </div>
 
                 {/* Primary Google 1-Click CTA */}
                 <button
                   type="button"
-                  onClick={() => navigateSmoothly("/home")}
-                  className="mt-6 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-2xl border border-[#122344]/15 bg-white px-4 text-sm font-semibold text-[#122344] shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#C89F52]/60 hover:shadow-md"
+                  disabled={isAuthLoading}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="mt-5 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-2xl border border-[#122344]/15 bg-white px-4 text-sm font-semibold text-[#122344] shadow-sm transition-all hover:-translate-y-0.5 hover:border-[#C89F52]/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52] disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   <svg className="h-5 w-5" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -944,10 +1109,14 @@ export function NikahinIntro() {
                       d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l4.01 3.1c.94-2.84 3.58-4.95 6.7-4.95Z"
                     />
                   </svg>
-                  <span>Masuk dengan Google (1-Klik)</span>
+                  <span>
+                    {authTab === "signin"
+                      ? "Masuk dengan Google (1-Klik)"
+                      : "Daftar dengan Google (1-Klik)"}
+                  </span>
                 </button>
 
-                <div className="my-5 flex items-center gap-3">
+                <div className="my-4 flex items-center gap-3">
                   <span className="h-px flex-1 bg-[#122344]/10" />
                   <span className="text-xs font-medium text-[#66738A]">
                     atau pakai email
@@ -955,7 +1124,26 @@ export function NikahinIntro() {
                   <span className="h-px flex-1 bg-[#122344]/10" />
                 </div>
 
-                <form onSubmit={handleDemoEmailLogin} className="space-y-3.5">
+                <form onSubmit={(e) => void handleEmailAuth(e)} className="space-y-3.5">
+                  {authTab === "signup" && (
+                    <div>
+                      <label
+                        htmlFor="intro-login-name"
+                        className="mb-1.5 block text-xs font-semibold text-[#122344]"
+                      >
+                        Nama Panggilan
+                      </label>
+                      <input
+                        id="intro-login-name"
+                        type="text"
+                        autoComplete="name"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="Mis. Raka"
+                        className="min-h-[44px] w-full rounded-xl border border-[#122344]/15 bg-[#F6F8FB]/70 px-3.5 text-sm text-[#101B30] placeholder:text-[#7A869B] focus:border-[#C89F52] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52]/40"
+                      />
+                    </div>
+                  )}
                   <div>
                     <label
                       htmlFor="intro-login-email"
@@ -970,7 +1158,7 @@ export function NikahinIntro() {
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="raka@contoh.id"
-                      className="min-h-[44px] w-full rounded-xl border border-[#122344]/15 bg-[#F6F8FB]/70 px-3.5 text-sm text-[#101B30] placeholder:text-[#7A869B] focus:border-[#C89F52] focus:bg-white focus:outline-none"
+                      className="min-h-[44px] w-full rounded-xl border border-[#122344]/15 bg-[#F6F8FB]/70 px-3.5 text-sm text-[#101B30] placeholder:text-[#7A869B] focus:border-[#C89F52] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52]/40"
                     />
                   </div>
                   <div>
@@ -983,34 +1171,53 @@ export function NikahinIntro() {
                     <input
                       id="intro-login-password"
                       type="password"
-                      autoComplete="current-password"
+                      autoComplete={
+                        authTab === "signin" ? "current-password" : "new-password"
+                      }
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      className="min-h-[44px] w-full rounded-xl border border-[#122344]/15 bg-[#F6F8FB]/70 px-3.5 text-sm text-[#101B30] placeholder:text-[#7A869B] focus:border-[#C89F52] focus:bg-white focus:outline-none"
+                      placeholder={
+                        authTab === "signup" ? "Minimal 8 karakter" : "••••••••"
+                      }
+                      className="min-h-[44px] w-full rounded-xl border border-[#122344]/15 bg-[#F6F8FB]/70 px-3.5 text-sm text-[#101B30] placeholder:text-[#7A869B] focus:border-[#C89F52] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52]/40"
                     />
                   </div>
 
                   {loginNotice && (
-                    <p className="text-xs font-medium text-[#E11D48]">
+                    <p
+                      role="alert"
+                      className={`rounded-xl px-3.5 py-2.5 text-xs font-medium leading-relaxed ${
+                        loginTone === "info"
+                          ? "bg-[#FBF6EA] text-[#6B4F19]"
+                          : "bg-[#FFF1F2] text-[#BE123C]"
+                      }`}
+                    >
                       {loginNotice}
                     </p>
                   )}
 
                   <button
                     type="submit"
-                    className="min-h-[48px] w-full rounded-2xl bg-[#122344] px-4 text-sm font-semibold text-white shadow-md transition-colors hover:bg-[#1E3663]"
+                    disabled={isAuthLoading}
+                    className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#122344] px-4 text-sm font-semibold text-white shadow-md transition-colors hover:bg-[#1E3663] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52] disabled:cursor-not-allowed disabled:opacity-65"
                   >
-                    Masuk ke Beranda
+                    {isAuthLoading && (
+                      <Loader2 className="h-4 w-4 animate-spin text-[#EAD093]" />
+                    )}
+                    <span>
+                      {authTab === "signin"
+                        ? "Masuk ke Beranda"
+                        : "Buat Akun & Sinkronkan"}
+                    </span>
                   </button>
                 </form>
 
                 <p className="mt-4 text-center text-xs text-[#526078]">
-                  Belum punya akun?{" "}
+                  Ingin lihat-lihat dulu?{" "}
                   <button
                     type="button"
                     onClick={() => navigateSmoothly("/mulai")}
-                    className="font-semibold text-[#122344] underline decoration-[#C89F52] underline-offset-4"
+                    className="min-h-[44px] px-1 font-semibold text-[#122344] underline decoration-[#C89F52] underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C89F52]"
                   >
                     Coba dulu tanpa daftar
                   </button>

@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -17,7 +18,7 @@ import {
   ConceptStateSchema,
   OnboardingProfileSchema,
   PositiveIdrAmountSchema,
-  type GuestWorkspaceSnapshot,
+  SafeHttpUrlSchema,
   type OnboardingProfile,
   type SavingEntry,
   type SavingSource,
@@ -25,7 +26,6 @@ import {
   type PaymentType,
   type VendorSummary,
   type VendorStatus,
-  type ConceptState,
   type ThemePreset,
   type AiActionDraft,
 } from "@repo/validation";
@@ -37,15 +37,54 @@ import {
   type MilestoneThreshold,
   type SavingsSummary,
 } from "@repo/domain";
+import { authClient } from "./auth-client";
 import {
-  THEME_STORAGE_KEY,
-  isValidThemePreset,
-} from "./themes";
+  createRemoteExpense,
+  createRemoteSavingEntry,
+  createRemoteVendor,
+  getMyWedding,
+  migrateGuestWorkspace,
+  updateRemoteConcept,
+  updateRemoteSavingGoal,
+  updateRemoteVendor,
+  type ExtendedConceptState,
+  type RemoteWedding,
+  type WorkspaceSnapshot,
+} from "./api-client";
+import { THEME_STORAGE_KEY, isValidThemePreset } from "./themes";
 import { createLocalId, todayIsoDate } from "./utils";
+
+export type { ExtendedConceptState, WorkspaceSnapshot };
 
 const GUEST_STORAGE_KEY = "nikahin:guest:v1";
 
-function createInitialSnapshot(): GuestWorkspaceSnapshot {
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function sanitizeReferenceLinks(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const valid: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const parsed = SafeHttpUrlSchema.safeParse(item);
+    if (parsed.success && !valid.includes(parsed.data)) {
+      valid.push(parsed.data);
+      if (valid.length >= 20) break;
+    }
+  }
+  return valid;
+}
+
+export interface WorkspaceUser {
+  id: string;
+  name?: string | null;
+  email?: string | null;
+  image?: string | null;
+}
+
+export type WorkspaceMode = "guest" | "authenticated";
+
+function createInitialSnapshot(): WorkspaceSnapshot {
   const migrationId =
     typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
       ? crypto.randomUUID()
@@ -193,8 +232,123 @@ function createInitialSnapshot(): GuestWorkspaceSnapshot {
       guestEstimate: 250,
       styleNote:
         "Atmosfer putih melati dengan aksen emas champagne lembut, pencahayaan hangat saat senja, dan alur akad-resepsi yang akrab bagi keluarga.",
+      referenceLinks: [],
     },
   };
+}
+
+function remoteWeddingToSnapshot(
+  wedding: RemoteWedding,
+  fallbackMigrationId: string,
+): WorkspaceSnapshot {
+  const safeLinks = sanitizeReferenceLinks(wedding.concept?.referenceLinks);
+  const categories = wedding.budgetCategories ?? [];
+  const categoryNameById = new Map(categories.map((c) => [c.id, c.name]));
+
+  const mappedVendors: VendorSummary[] = (wedding.vendors ?? []).map((v) => {
+    const latestSurvey = v.surveys?.[0];
+    const resolvedCategory =
+      v.category ??
+      (v.categoryId ? categoryNameById.get(v.categoryId) : undefined) ??
+      "Vendor";
+    const resolvedPrice =
+      v.quotedPrice ?? latestSurvey?.quotedPrice ?? v.initialEstimate ?? 0;
+    const resolvedRating = v.rating ?? latestSurvey?.rating ?? 4.5;
+    const resolvedNotes = v.notes ?? latestSurvey?.notes ?? "";
+
+    return {
+      id: v.id,
+      name: v.name,
+      category: resolvedCategory,
+      city: v.city ?? "",
+      quotedPrice: Math.max(0, Math.round(resolvedPrice)),
+      rating: Math.min(5, Math.max(0, resolvedRating)),
+      status: v.status,
+      notes: resolvedNotes,
+      ...(v.photoUrl ? { photoUrl: v.photoUrl } : {}),
+    };
+  });
+
+  const themePreset = isValidThemePreset(wedding.concept?.themePreset ?? null)
+    ? (wedding.concept.themePreset as ThemePreset)
+    : "navy-gold";
+
+  return {
+    version: 1,
+    clientMigrationId: fallbackMigrationId,
+    profile: {
+      partnerAName: wedding.profile.partnerAName,
+      partnerBName: wedding.profile.partnerBName,
+      targetDate: wedding.profile.targetDate,
+      isDateUnsure: wedding.profile.isDateUnsure,
+      themeTitle:
+        wedding.profile.themeTitle ?? wedding.concept?.themeTitle ?? "",
+    },
+    savingGoalAmount: Math.max(1, wedding.savingGoalAmount || 100_000_000),
+    savingEntries: wedding.savingEntries ?? [],
+    budgetCategories: categories,
+    expenses: wedding.expenses ?? [],
+    vendors: mappedVendors,
+    concept: {
+      themePreset,
+      themeTitle: wedding.concept?.themeTitle ?? "",
+      guestEstimate: wedding.concept?.guestEstimate ?? 0,
+      styleNote:
+        wedding.concept?.styleNote ?? wedding.concept?.styleTradition ?? "",
+      referenceLinks: safeLinks,
+    },
+  };
+}
+
+function readLocalGuestSnapshot(): {
+  snapshot: WorkspaceSnapshot;
+  hadStoredData: boolean;
+} {
+  const fallback = createInitialSnapshot();
+  if (typeof window === "undefined") {
+    return { snapshot: fallback, hadStoredData: false };
+  }
+
+  try {
+    const storedRaw = window.localStorage.getItem(GUEST_STORAGE_KEY);
+    const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+
+    if (storedRaw) {
+      const parsedJson: unknown = JSON.parse(storedRaw);
+      const validated = GuestWorkspaceSnapshotSchema.safeParse(parsedJson);
+      if (validated.success) {
+        const rawConcept =
+          parsedJson &&
+          typeof parsedJson === "object" &&
+          "concept" in parsedJson &&
+          parsedJson.concept &&
+          typeof parsedJson.concept === "object"
+            ? (parsedJson.concept as { referenceLinks?: unknown })
+            : null;
+        const safeLinks = sanitizeReferenceLinks(rawConcept?.referenceLinks);
+
+        const next: WorkspaceSnapshot = {
+          ...validated.data,
+          concept: {
+            ...validated.data.concept,
+            referenceLinks: safeLinks,
+            ...(isValidThemePreset(storedTheme)
+              ? { themePreset: storedTheme }
+              : {}),
+          },
+        };
+        return { snapshot: next, hadStoredData: true };
+      }
+    }
+
+    if (isValidThemePreset(storedTheme)) {
+      fallback.concept = { ...fallback.concept, themePreset: storedTheme };
+    }
+  } catch {
+    // Fallback cleanly to default initial snapshot
+  }
+
+  return { snapshot: fallback, hadStoredData: false };
 }
 
 export interface AddSavingInput {
@@ -225,8 +379,13 @@ export interface AddVendorInput {
 }
 
 export interface GuestWorkspaceContextValue {
-  snapshot: GuestWorkspaceSnapshot;
+  snapshot: WorkspaceSnapshot;
   isHydrated: boolean;
+  mode: WorkspaceMode;
+  weddingId: string | null;
+  memberCount: number;
+  user: WorkspaceUser | null;
+  isSyncing: boolean;
   savingsSummary: SavingsSummary;
   budgetSummary: BudgetSummary;
   activeMilestone: MilestoneThreshold | null;
@@ -241,7 +400,7 @@ export interface GuestWorkspaceContextValue {
   addExpense: (input: AddExpenseInput) => { ok: boolean; error?: string };
   addVendor: (input: AddVendorInput) => { ok: boolean; error?: string };
   updateVendorStatus: (vendorId: string, status: VendorStatus) => void;
-  updateConcept: (partial: Partial<ConceptState>) => void;
+  updateConcept: (partial: Partial<ExtendedConceptState>) => void;
   setThemePreset: (
     preset: ThemePreset,
     clientX?: number,
@@ -252,6 +411,8 @@ export interface GuestWorkspaceContextValue {
     summary: string;
     crossedMilestone: MilestoneThreshold | null;
   };
+  refreshFromServer: () => Promise<void>;
+  signOut: () => Promise<void>;
   resetDemoData: () => void;
 }
 
@@ -300,52 +461,149 @@ function applyThemeToDom(
 }
 
 export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
-  const [snapshot, setSnapshot] = useState<GuestWorkspaceSnapshot>(() =>
+  const [snapshot, setSnapshot] = useState<WorkspaceSnapshot>(() =>
     createInitialSnapshot(),
   );
   const [isHydrated, setIsHydrated] = useState(false);
+  const [mode, setMode] = useState<WorkspaceMode>("guest");
+  const [weddingId, setWeddingId] = useState<string | null>(null);
+  const [memberCount, setMemberCount] = useState<number>(1);
+  const [user, setUser] = useState<WorkspaceUser | null>(null);
+  const [isSyncing, setIsSyncing] = useState(false);
   const [activeMilestone, setActiveMilestone] =
     useState<MilestoneThreshold | null>(null);
 
-  // Hydrate safely from localStorage on client mount
-  useEffect(() => {
-    try {
-      const storedRaw = window.localStorage.getItem(GUEST_STORAGE_KEY);
-      const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
+  const snapshotRef = useRef(snapshot);
+  snapshotRef.current = snapshot;
 
-      if (storedRaw) {
-        const parsedJson: unknown = JSON.parse(storedRaw);
-        const validated = GuestWorkspaceSnapshotSchema.safeParse(parsedJson);
-        if (validated.success) {
-          const next = validated.data;
-          if (isValidThemePreset(storedTheme)) {
-            next.concept = { ...next.concept, themePreset: storedTheme };
-          }
-          setSnapshot(next);
-          document.documentElement.dataset.theme = next.concept.themePreset;
-          setIsHydrated(true);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
+
+  const weddingIdRef = useRef(weddingId);
+  weddingIdRef.current = weddingId;
+
+  const syncWithBackend = useCallback(
+    async (opts?: { checkMilestone?: boolean; localSnapshot?: WorkspaceSnapshot }) => {
+      setIsSyncing(true);
+      try {
+        const sessionRes = await authClient.getSession();
+        const sessionUser = sessionRes?.data?.user ?? null;
+
+        if (!sessionUser) {
+          setUser(null);
+          setMode("guest");
+          setWeddingId(null);
+          setMemberCount(1);
           return;
         }
-      }
 
-      if (isValidThemePreset(storedTheme)) {
-        setSnapshot((prev) => ({
-          ...prev,
-          concept: { ...prev.concept, themePreset: storedTheme },
-        }));
-        document.documentElement.dataset.theme = storedTheme;
+        setUser({
+          id: sessionUser.id,
+          name: sessionUser.name,
+          email: sessionUser.email,
+          image: sessionUser.image,
+        });
+
+        let meRes = await getMyWedding();
+
+        // Auto-migrate local guest snapshot if authenticated user has no wedding yet
+        if (!meRes.wedding) {
+          const candidate = opts?.localSnapshot ?? snapshotRef.current;
+          try {
+            const migrated = await migrateGuestWorkspace(candidate);
+            if (
+              migrated.weddingId &&
+              candidate.concept.referenceLinks &&
+              candidate.concept.referenceLinks.length > 0
+            ) {
+              await updateRemoteConcept(migrated.weddingId, {
+                referenceLinks: candidate.concept.referenceLinks,
+              }).catch(() => {});
+            }
+            meRes = await getMyWedding();
+            if (meRes.wedding && typeof window !== "undefined") {
+              try {
+                window.localStorage.removeItem(GUEST_STORAGE_KEY);
+              } catch {
+                // Ignore storage errors
+              }
+            }
+          } catch {
+            // Stay gracefully in guest mode if migration fails (e.g. DB not configured)
+            setMode("guest");
+            setWeddingId(null);
+            return;
+          }
+        }
+
+        if (meRes.wedding) {
+          const prevPercent = calculateSavingsSummary(
+            snapshotRef.current.savingGoalAmount,
+            snapshotRef.current.savingEntries,
+          ).progressPercent;
+
+          const remoteSnapshot = remoteWeddingToSnapshot(
+            meRes.wedding,
+            snapshotRef.current.clientMigrationId,
+          );
+
+          setSnapshot(remoteSnapshot);
+          setWeddingId(meRes.wedding.id);
+          setMemberCount(Math.max(1, meRes.wedding.memberCount ?? 1));
+          setMode("authenticated");
+
+          if (typeof document !== "undefined") {
+            document.documentElement.dataset.theme =
+              remoteSnapshot.concept.themePreset;
+            try {
+              window.localStorage.setItem(
+                THEME_STORAGE_KEY,
+                remoteSnapshot.concept.themePreset,
+              );
+            } catch {
+              // Ignore storage errors
+            }
+          }
+
+          if (opts?.checkMilestone) {
+            const nextPercent = calculateSavingsSummary(
+              remoteSnapshot.savingGoalAmount,
+              remoteSnapshot.savingEntries,
+            ).progressPercent;
+            const crossed = detectCrossedMilestone(prevPercent, nextPercent);
+            if (crossed !== null) {
+              setActiveMilestone(crossed);
+            }
+          }
+        }
+      } catch {
+        // Backend/DB unavailable — remain smoothly in Guest Mode with zero errors
+      } finally {
+        setIsSyncing(false);
       }
-    } catch {
-      // Fallback cleanly to default initial snapshot
+    },
+    [],
+  );
+
+  // Hydrate safely from localStorage on client mount, then check Better Auth session
+  useEffect(() => {
+    const { snapshot: localSnap } = readLocalGuestSnapshot();
+    setSnapshot(localSnap);
+    if (typeof document !== "undefined") {
+      document.documentElement.dataset.theme = localSnap.concept.themePreset;
     }
     setIsHydrated(true);
-  }, []);
 
-  // Persist snapshot changes to localStorage after hydration
+    void syncWithBackend({ localSnapshot: localSnap });
+  }, [syncWithBackend]);
+
+  // Persist snapshot changes to localStorage only in Guest Mode after hydration
   useEffect(() => {
     if (!isHydrated) return;
     try {
-      window.localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(snapshot));
+      if (mode === "guest") {
+        window.localStorage.setItem(GUEST_STORAGE_KEY, JSON.stringify(snapshot));
+      }
       window.localStorage.setItem(
         THEME_STORAGE_KEY,
         snapshot.concept.themePreset,
@@ -353,7 +611,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     } catch {
       // Ignore storage errors
     }
-  }, [snapshot, isHydrated]);
+  }, [snapshot, isHydrated, mode]);
 
   // Auto-dismiss milestone celebration after 4.2s
   useEffect(() => {
@@ -403,8 +661,9 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       crossedMilestone: MilestoneThreshold | null;
       error?: string;
     } => {
+      const localId = createLocalId("sav");
       const candidate: SavingEntry = {
-        id: createLocalId("sav"),
+        id: localId,
         amount: Math.round(input.amount),
         source: input.source,
         entryDate: input.entryDate ?? todayIsoDate(),
@@ -441,6 +700,30 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         setActiveMilestone(crossed);
       }
 
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
+        void createRemoteSavingEntry(activeWeddingId, {
+          amount: validated.data.amount,
+          source: validated.data.source,
+          entryDate: validated.data.entryDate,
+          note: validated.data.note,
+        })
+          .then((res) => {
+            const serverId = res.entry?.id ?? res.id;
+            if (serverId && serverId !== localId) {
+              setSnapshot((prev) => ({
+                ...prev,
+                savingEntries: prev.savingEntries.map((item) =>
+                  item.id === localId ? { ...item, id: serverId } : item,
+                ),
+              }));
+            }
+          })
+          .catch(() => {
+            // Keep optimistic UI without crashing
+          });
+      }
+
       return { ok: true, crossedMilestone: crossed };
     },
     [snapshot.savingGoalAmount, snapshot.savingEntries],
@@ -459,6 +742,15 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev,
         savingGoalAmount: validated.data,
       }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void updateRemoteSavingGoal(weddingIdRef.current, validated.data).catch(
+          () => {
+            // Keep optimistic state
+          },
+        );
+      }
+
       return { ok: true };
     },
     [],
@@ -466,8 +758,9 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const addExpense = useCallback(
     (input: AddExpenseInput): { ok: boolean; error?: string } => {
+      const localId = createLocalId("exp");
       const candidate: Expense = {
-        id: createLocalId("exp"),
+        id: localId,
         categoryId: input.categoryId,
         title: input.title.trim(),
         amount: Math.round(input.amount),
@@ -487,6 +780,32 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev,
         expenses: [validated.data, ...prev.expenses],
       }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void createRemoteExpense(weddingIdRef.current, {
+          categoryId: validated.data.categoryId,
+          title: validated.data.title,
+          amount: validated.data.amount,
+          paymentType: validated.data.paymentType,
+          expenseDate: validated.data.expenseDate,
+          note: validated.data.note,
+        })
+          .then((res) => {
+            const serverId = res.expense?.id ?? res.id;
+            if (serverId && serverId !== localId) {
+              setSnapshot((prev) => ({
+                ...prev,
+                expenses: prev.expenses.map((item) =>
+                  item.id === localId ? { ...item, id: serverId } : item,
+                ),
+              }));
+            }
+          })
+          .catch(() => {
+            // Keep optimistic state
+          });
+      }
+
       return { ok: true };
     },
     [],
@@ -494,8 +813,9 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
   const addVendor = useCallback(
     (input: AddVendorInput): { ok: boolean; error?: string } => {
+      const localId = createLocalId("ven");
       const candidate: VendorSummary = {
-        id: createLocalId("ven"),
+        id: localId,
         name: input.name.trim(),
         category: input.category.trim() || "Venue & Gedung",
         city: (input.city ?? "").trim(),
@@ -516,6 +836,38 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev,
         vendors: [validated.data, ...prev.vendors],
       }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const matchedCat = snapshotRef.current.budgetCategories.find(
+          (c) =>
+            c.name.toLowerCase() === validated.data.category.toLowerCase(),
+        );
+        const validCategoryId =
+          matchedCat && UUID_REGEX.test(matchedCat.id) ? matchedCat.id : null;
+
+        void createRemoteVendor(weddingIdRef.current, {
+          categoryId: validCategoryId,
+          name: validated.data.name,
+          city: validated.data.city,
+          initialEstimate: validated.data.quotedPrice,
+          status: validated.data.status,
+        })
+          .then((res) => {
+            const serverId = res.vendor?.id ?? res.id;
+            if (serverId && serverId !== localId) {
+              setSnapshot((prev) => ({
+                ...prev,
+                vendors: prev.vendors.map((item) =>
+                  item.id === localId ? { ...item, id: serverId } : item,
+                ),
+              }));
+            }
+          })
+          .catch(() => {
+            // Keep optimistic state
+          });
+      }
+
       return { ok: true };
     },
     [],
@@ -529,18 +881,51 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
           v.id === vendorId ? { ...v, status } : v,
         ),
       }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void updateRemoteVendor(weddingIdRef.current, vendorId, {
+          status,
+        }).catch(() => {
+          // Keep optimistic state
+        });
+      }
     },
     [],
   );
 
-  const updateConcept = useCallback((partial: Partial<ConceptState>) => {
+  const updateConcept = useCallback((partial: Partial<ExtendedConceptState>) => {
     setSnapshot((prev) => {
-      const merged = { ...prev.concept, ...partial };
-      const validated = ConceptStateSchema.safeParse(merged);
+      const mergedBase = {
+        themePreset: partial.themePreset ?? prev.concept.themePreset,
+        themeTitle: partial.themeTitle ?? prev.concept.themeTitle,
+        guestEstimate: partial.guestEstimate ?? prev.concept.guestEstimate,
+        styleNote: partial.styleNote ?? prev.concept.styleNote,
+      };
+      const validated = ConceptStateSchema.safeParse(mergedBase);
       if (!validated.success) return prev;
+
+      const nextLinks =
+        partial.referenceLinks !== undefined
+          ? sanitizeReferenceLinks(partial.referenceLinks)
+          : prev.concept.referenceLinks ?? [];
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void updateRemoteConcept(weddingIdRef.current, {
+          ...partial,
+          ...(partial.referenceLinks !== undefined
+            ? { referenceLinks: nextLinks }
+            : {}),
+        }).catch(() => {
+          // Keep optimistic state
+        });
+      }
+
       return {
         ...prev,
-        concept: validated.data,
+        concept: {
+          ...validated.data,
+          referenceLinks: nextLinks,
+        },
       };
     });
   }, []);
@@ -553,6 +938,14 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev,
         concept: { ...prev.concept, themePreset: preset },
       }));
+
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        void updateRemoteConcept(weddingIdRef.current, {
+          themePreset: preset,
+        }).catch(() => {
+          // Keep optimistic state
+        });
+      }
     },
     [],
   );
@@ -664,6 +1057,25 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const refreshFromServer = useCallback(async () => {
+    await syncWithBackend({ checkMilestone: true });
+  }, [syncWithBackend]);
+
+  const signOut = useCallback(async () => {
+    try {
+      await authClient.signOut();
+    } catch {
+      // Ignore signOut transport errors
+    }
+    setUser(null);
+    setMode("guest");
+    setWeddingId(null);
+    setMemberCount(1);
+    const { snapshot: localSnap } = readLocalGuestSnapshot();
+    setSnapshot(localSnap);
+    applyThemeToDom(localSnap.concept.themePreset);
+  }, []);
+
   const resetDemoData = useCallback(() => {
     const fresh = createInitialSnapshot();
     setSnapshot(fresh);
@@ -675,6 +1087,11 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
     () => ({
       snapshot,
       isHydrated,
+      mode,
+      weddingId,
+      memberCount,
+      user,
+      isSyncing,
       savingsSummary,
       budgetSummary,
       activeMilestone,
@@ -688,11 +1105,18 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       updateConcept,
       setThemePreset,
       applyAiDraft,
+      refreshFromServer,
+      signOut,
       resetDemoData,
     }),
     [
       snapshot,
       isHydrated,
+      mode,
+      weddingId,
+      memberCount,
+      user,
+      isSyncing,
       savingsSummary,
       budgetSummary,
       activeMilestone,
@@ -706,6 +1130,8 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       updateConcept,
       setThemePreset,
       applyAiDraft,
+      refreshFromServer,
+      signOut,
       resetDemoData,
     ],
   );
