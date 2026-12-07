@@ -227,7 +227,7 @@ function getS3Client(): { client: S3Client; bucket: string } {
 
   if (!cachedS3Client) {
     cachedS3Client = new S3Client({
-      region: "auto",
+      region: process.env.R2_REGION?.trim() || "auto",
       endpoint,
       forcePathStyle: true,
       credentials: {
