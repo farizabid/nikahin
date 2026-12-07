@@ -49,6 +49,17 @@ export function QuickRecordModal({
     }
   }, [open, initialTab]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
   const handleAmountChange = (raw: string) => {
     const num = parseMoneyInput(raw);
     setAmountRaw(num > 0 ? num.toLocaleString("id-ID") : "");
@@ -109,7 +120,7 @@ export function QuickRecordModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-[60] flex items-end justify-center bg-[#101B30]/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-[#101B30]/45 p-0 backdrop-blur-sm sm:items-center sm:p-4"
         >
           <motion.div
             role="dialog"

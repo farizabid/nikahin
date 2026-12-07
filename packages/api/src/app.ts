@@ -468,6 +468,8 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
     surveyRows,
     [concept],
     [memberCountRow],
+    aiMessageRows,
+    aiDraftRows,
   ] = await Promise.all([
     db.select().from(weddings).where(eq(weddings.id, weddingId)).limit(1),
     db
@@ -509,6 +511,16 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
       .select({ total: count() })
       .from(weddingMembers)
       .where(eq(weddingMembers.weddingId, weddingId)),
+    db
+      .select()
+      .from(aiChatMessages)
+      .where(eq(aiChatMessages.weddingId, weddingId))
+      .orderBy(desc(aiChatMessages.createdAt))
+      .limit(30),
+    db
+      .select()
+      .from(aiActionDrafts)
+      .where(eq(aiActionDrafts.weddingId, weddingId)),
   ]);
 
   if (!wedding) {
@@ -521,6 +533,29 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
     existing.push(survey);
     surveysByVendor.set(survey.vendorId, existing);
   }
+
+  const draftByMessageId = new Map<string, (typeof aiDraftRows)[number]>();
+  for (const draft of aiDraftRows) {
+    draftByMessageId.set(draft.messageId, draft);
+  }
+
+  const aiMessages = [...aiMessageRows].reverse().map((msg) => {
+    const draft = draftByMessageId.get(msg.id);
+    return {
+      id: msg.id,
+      role: msg.role,
+      content: msg.content,
+      createdAt: msg.createdAt,
+      draft: draft
+        ? {
+            id: draft.id,
+            actionType: draft.actionType,
+            payload: draft.payloadJson,
+            status: draft.status,
+          }
+        : null,
+    };
+  });
 
   return c.json({
     wedding: {
@@ -551,6 +586,7 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
         priorities: [],
         referenceLinks: [],
       },
+      aiMessages,
       memberCount: Number(memberCountRow?.total ?? 1),
     },
   });
@@ -657,13 +693,17 @@ apiApp.post("/weddings/migrate-guest", requireAuth, async (c) => {
       ? toPgDate(snapshot.profile.targetDate)
       : null;
 
+    const resolvedGuestEstimate =
+      snapshot.profile.guestEstimate ?? snapshot.concept.guestEstimate ?? null;
+
     const [wedding] = await tx
       .insert(weddings)
       .values({
         partnerAName: snapshot.profile.partnerAName,
         partnerBName: snapshot.profile.partnerBName,
         targetDate,
-        guestEstimate: snapshot.concept.guestEstimate,
+        city: snapshot.profile.city?.trim() || null,
+        guestEstimate: resolvedGuestEstimate,
         guestMigrationId: snapshot.clientMigrationId,
       })
       .returning();
@@ -736,12 +776,70 @@ apiApp.post("/weddings/migrate-guest", requireAuth, async (c) => {
 
     const fallbackCategoryId = insertedCategories[0]?.id;
 
+    // Insert vendors first so migrated expenses can keep their vendorId link
+    const vendorIdMap = new Map<string, string>();
+    for (const vendor of snapshot.vendors) {
+      const matchedCategoryId =
+        categoryNameMap.get(vendor.category.toLowerCase()) ?? null;
+
+      const parsedSchedule = vendor.surveyScheduledAt
+        ? new Date(vendor.surveyScheduledAt)
+        : null;
+      const validSchedule =
+        parsedSchedule && !Number.isNaN(parsedSchedule.getTime())
+          ? parsedSchedule
+          : null;
+
+      const [insertedVendor] = await tx
+        .insert(vendors)
+        .values({
+          weddingId: wedding.id,
+          categoryId: matchedCategoryId,
+          name: vendor.name,
+          city: vendor.city,
+          contact: vendor.contact ?? "",
+          initialEstimate: vendor.quotedPrice,
+          status: vendor.status,
+          surveyScheduledAt: validSchedule,
+        })
+        .returning();
+
+      if (insertedVendor) {
+        vendorIdMap.set(vendor.id, insertedVendor.id);
+        const hasSurveyData =
+          vendor.rating >= 1 ||
+          vendor.notes.trim().length > 0 ||
+          Boolean(vendor.packageName?.trim()) ||
+          (vendor.pros?.length ?? 0) > 0 ||
+          (vendor.cons?.length ?? 0) > 0;
+        if (hasSurveyData) {
+          const clampedRating = Math.min(
+            5,
+            Math.max(1, Math.round(vendor.rating || 3)),
+          );
+          await tx.insert(vendorSurveys).values({
+            weddingId: wedding.id,
+            vendorId: insertedVendor.id,
+            packageName: vendor.packageName?.trim() ?? "",
+            quotedPrice: vendor.quotedPrice,
+            pros: vendor.pros ?? [],
+            cons: vendor.cons ?? [],
+            rating: clampedRating,
+            notes: vendor.notes,
+          });
+        }
+      }
+    }
+
     if (snapshot.expenses.length > 0 && fallbackCategoryId) {
       await tx.insert(expenses).values(
         snapshot.expenses.map((expense) => ({
           weddingId: wedding.id,
           categoryId:
             categoryIdMap.get(expense.categoryId) ?? fallbackCategoryId,
+          vendorId: expense.vendorId
+            ? (vendorIdMap.get(expense.vendorId) ?? null)
+            : null,
           title: expense.title,
           amount: expense.amount,
           paymentType: expense.paymentType,
@@ -751,40 +849,12 @@ apiApp.post("/weddings/migrate-guest", requireAuth, async (c) => {
       );
     }
 
-    for (const vendor of snapshot.vendors) {
-      const matchedCategoryId =
-        categoryNameMap.get(vendor.category.toLowerCase()) ?? null;
-
-      const [insertedVendor] = await tx
-        .insert(vendors)
-        .values({
-          weddingId: wedding.id,
-          categoryId: matchedCategoryId,
-          name: vendor.name,
-          city: vendor.city,
-          initialEstimate: vendor.quotedPrice,
-          status: vendor.status,
-        })
-        .returning();
-
-      if (insertedVendor && (vendor.rating >= 1 || vendor.notes.trim().length > 0)) {
-        const clampedRating = Math.min(5, Math.max(1, Math.round(vendor.rating || 3)));
-        await tx.insert(vendorSurveys).values({
-          weddingId: wedding.id,
-          vendorId: insertedVendor.id,
-          quotedPrice: vendor.quotedPrice,
-          rating: clampedRating,
-          notes: vendor.notes,
-        });
-      }
-    }
-
     await tx.insert(weddingConcepts).values({
       weddingId: wedding.id,
       themePreset: snapshot.concept.themePreset,
       themeTitle: snapshot.concept.themeTitle,
       styleTradition: snapshot.concept.styleNote,
-      guestEstimate: snapshot.concept.guestEstimate,
+      guestEstimate: resolvedGuestEstimate ?? 0,
     });
 
     return wedding.id;

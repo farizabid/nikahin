@@ -180,7 +180,7 @@ export default function BudgetPage() {
           : spent > 0
             ? 100
             : 0;
-      const isOverbudget = allocated > 0 && spent > allocated;
+      const isOverbudget = spent > allocated;
       const isNearLimit = !isOverbudget && allocated > 0 && spentPercent >= 80;
 
       return {
@@ -691,7 +691,7 @@ export default function BudgetPage() {
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white shadow-spatial-soft transition hover:bg-brand-primary-soft"
           >
             <Plus className="h-4 w-4 text-brand-accent-light" aria-hidden="true" />
-            <span>+ Kategori</span>
+            <span>Kategori</span>
           </button>
         </div>
       </section>
@@ -935,10 +935,9 @@ export default function BudgetPage() {
                       onFocus={() => setHoveredId(cat.id)}
                       onBlur={() => setHoveredId(null)}
                       className={cn(
-                        "absolute cursor-pointer p-[5px] outline-none will-change-[transform,opacity,filter]",
+                        "absolute cursor-pointer p-[5px] outline-none",
                         "transition-[left,top,width,height,opacity,filter] duration-[560ms] ease-[cubic-bezier(0.22,1,0.36,1)]",
-                        isDimmed &&
-                          "opacity-[0.35] blur-[2px] saturate-[0.55] brightness-95",
+                        isDimmed && "opacity-[0.42] saturate-[0.6]",
                         isFocused && "z-30 opacity-100",
                         !isFocused && isSelected && "z-10",
                       )}
@@ -951,7 +950,10 @@ export default function BudgetPage() {
                     >
                       <div
                         ref={spotlight.registerSurface(cat.id)}
-                        className="relative h-full w-full overflow-hidden rounded-[20px] p-4 text-white will-change-transform transition-shadow duration-500 ease-out"
+                        className={cn(
+                          "relative h-full w-full overflow-hidden rounded-[20px] p-4 text-white transition-shadow duration-500 ease-out",
+                          isFocused && "will-change-transform",
+                        )}
                         style={{
                           background: palette.bg,
                           transformStyle: "preserve-3d",

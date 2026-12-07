@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import { getHealth, type HealthStatus } from "@/lib/api-client";
+import { useGuestWorkspace } from "@/lib/guest-store";
 
 const clamp = (v: number, a = 0, b = 1): number => Math.max(a, Math.min(b, v));
 const seg = (t: number, s: number, e: number): number => clamp((t - s) / (e - s));
@@ -62,6 +63,7 @@ const PILLARS = [
 
 export function NikahinIntro() {
   const router = useRouter();
+  const { refreshFromServer } = useGuestWorkspace();
   const [activeModal, setActiveModal] = useState<IntroModalType>(null);
   const [authTab, setAuthTab] = useState<"signin" | "signup">("signin");
   const [isLeaving, setIsLeaving] = useState(false);
@@ -486,14 +488,26 @@ export function NikahinIntro() {
     }
 
     let lastIdleDraw = 0;
+    let domSettled = false;
     function loop(now: number) {
       if (disposed) return;
+      const t = (now - startMs) / 1000;
+      if (t > 12) {
+        // Intro & ambient petal fade complete — stop RAF so idle CPU stays 0%
+        rafId = null;
+        return;
+      }
       if (!document.hidden) {
-        const t = (now - startMs) / 1000;
-        const isMobIdle = W <= 768 && t > 5.4;
-        if (!isMobIdle || now - lastIdleDraw >= 33) {
-          lastIdleDraw = now;
+        if (t <= 5.25 || !domSettled) {
           renderFrame(t);
+          if (t > 5.25) domSettled = true;
+          lastIdleDraw = now;
+        } else if (now - lastIdleDraw >= 50) {
+          // Post-reveal calm ~20fps petal drift without DOM style mutations or layout reads
+          lastIdleDraw = now;
+          if (capturedRingOrigin) {
+            drawAtmosphere(t, capturedRingOrigin.x, capturedRingOrigin.y);
+          }
         }
       }
       rafId = requestAnimationFrame(loop);
@@ -501,6 +515,7 @@ export function NikahinIntro() {
 
     replayFnRef.current = () => {
       capturedRingOrigin = null;
+      domSettled = false;
       startMs = performance.now();
       if (rafId !== null) cancelAnimationFrame(rafId);
       rafId = requestAnimationFrame(loop);
@@ -636,6 +651,7 @@ export function NikahinIntro() {
         }
       }
 
+      await refreshFromServer();
       navigateSmoothly("/home");
     } catch {
       setLoginTone("info");

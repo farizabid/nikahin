@@ -259,7 +259,7 @@ export function CoupleInviteModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={onClose}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-[#101B30]/45 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#101B30]/45 p-4 backdrop-blur-sm"
         >
           <motion.div
             role="dialog"
@@ -566,34 +566,40 @@ export function CoupleInviteModal({
                     </p>
                   )}
 
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <a
-                      href={waHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#0E8A7D] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm"
-                    >
-                      <MessageCircle className="h-4 w-4" />
-                      <span>Kirim via WA</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopy()}
-                      className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-brand-tint px-4 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm"
-                    >
-                      {copied ? (
-                        <>
-                          <Check className="h-4 w-4 text-semantic-ok" />
-                          <span>Tautan Disalin</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-4 w-4" />
-                          <span>Salin Undangan</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
+                  {inviteData ? (
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#0E8A7D] px-4 text-xs font-semibold text-white transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        <span>Kirim via WA</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopy()}
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-brand-tint px-4 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent sm:text-sm"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-4 w-4 text-semantic-ok" />
+                            <span>Tautan Disalin</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-4 w-4" />
+                            <span>Salin Undangan</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="rounded-2xl border border-brand-border-subtle bg-brand-tint/60 px-4 py-3 text-center text-xs leading-relaxed text-ink-secondary">
+                      Masuk atau daftar akun di atas terlebih dahulu untuk membuat tautan undangan aktif bagi pasanganmu.
+                    </p>
+                  )}
                 </>
               )}
             </div>

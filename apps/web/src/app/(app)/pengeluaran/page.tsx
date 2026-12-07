@@ -856,7 +856,7 @@ export default function PengeluaranPage() {
             className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-brand-border-accent bg-brand-accent-tint px-4 text-xs font-semibold text-brand-accent-dark transition hover:bg-brand-accent-light/35"
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>✦ Scan Nota AI</span>
+            <span>Scan Nota AI</span>
           </button>
 
           <button
@@ -868,7 +868,7 @@ export default function PengeluaranPage() {
               className="h-4 w-4 text-brand-accent-light"
               aria-hidden="true"
             />
-            <span>+ Catat</span>
+            <span>Catat</span>
           </button>
         </div>
       </section>
@@ -937,7 +937,7 @@ export default function PengeluaranPage() {
         <div
           role="group"
           aria-label="Filter tahap pembayaran"
-          className="flex flex-wrap items-center gap-1 rounded-full border border-brand-primary/10 bg-surface-card/95 p-1 shadow-sm"
+          className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-brand-primary/10 bg-surface-card/95 p-1 shadow-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
           {STAGE_OPTIONS.map((opt) => {
             const active = stageFilter === opt.value;
@@ -947,7 +947,7 @@ export default function PengeluaranPage() {
                 type="button"
                 onClick={() => setStageFilter(opt.value)}
                 className={cn(
-                  "min-h-[40px] rounded-full px-3.5 text-xs font-semibold transition",
+                  "min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition",
                   active
                     ? "bg-brand-primary text-white shadow-sm"
                     : "text-ink-secondary hover:text-brand-primary",
@@ -1121,7 +1121,7 @@ export default function PengeluaranPage() {
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-brand-border-accent bg-brand-accent-tint px-4 text-xs font-semibold text-brand-accent-dark"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>✦ Scan Nota AI</span>
+                    <span>Scan Nota AI</span>
                   </button>
                   <button
                     type="button"
@@ -1178,6 +1178,8 @@ export default function PengeluaranPage() {
                   ? catInfo.spentAmount - catInfo.allocatedAmount
                   : 0;
 
+              const allowDimBlur = filteredExpenses.length <= 12;
+
               return (
                 <article
                   key={exp.id}
@@ -1196,15 +1198,19 @@ export default function PengeluaranPage() {
                     );
                   }}
                   className={cn(
-                    "relative will-change-[transform,opacity,filter] transition-[opacity,filter] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                    isDimmed && "opacity-[0.35] blur-[2px] saturate-[0.55]",
+                    "relative transition-[opacity,filter] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                    isDimmed &&
+                      (allowDimBlur
+                        ? "opacity-[0.38] blur-[1.5px] saturate-[0.65]"
+                        : "opacity-[0.38] saturate-[0.6]"),
                     isFocused && "z-30 opacity-100",
                   )}
                 >
                   <div
                     ref={spotlight.registerSurface(exp.id)}
                     className={cn(
-                      "relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border bg-surface-card p-5 will-change-transform",
+                      "relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-[24px] border bg-surface-card p-5",
+                      isFocused && "will-change-transform",
                       "transition-[box-shadow,border-color,transform] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
                       // Hover when NO spotlight active: gentle gold border + subtle lift only!
                       !hasFocus &&
@@ -1451,7 +1457,7 @@ export default function PengeluaranPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setDrawerOpen(false)}
-            className="fixed inset-0 z-50 flex justify-end bg-brand-primary/35 backdrop-blur-[2px]"
+            className="fixed inset-0 z-[70] flex justify-end bg-brand-primary/35 backdrop-blur-[2px]"
           >
             <motion.div
               role="dialog"
@@ -1870,7 +1876,7 @@ export default function PengeluaranPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setLightboxExpense(null)}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-brand-primary/60 p-4 backdrop-blur-[3px] sm:p-6"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-brand-primary/60 p-4 backdrop-blur-[3px] sm:p-6"
           >
             <motion.div
               role="dialog"

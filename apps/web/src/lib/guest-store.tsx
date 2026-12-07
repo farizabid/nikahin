@@ -62,13 +62,14 @@ import {
   updateRemoteVendor,
   updateRemoteWeddingProfile,
   type ExtendedConceptState,
+  type RemoteAiMessage,
   type RemoteWedding,
   type WorkspaceSnapshot,
 } from "./api-client";
 import { THEME_STORAGE_KEY, isValidThemePreset } from "./themes";
 import { createLocalId, todayIsoDate } from "./utils";
 
-export type { ExtendedConceptState, WorkspaceSnapshot };
+export type { ExtendedConceptState, RemoteAiMessage, WorkspaceSnapshot };
 
 const GUEST_STORAGE_KEY = "nikahin:guest:v2";
 
@@ -495,6 +496,7 @@ export interface GuestWorkspaceContextValue {
   isSyncing: boolean;
   syncError: string | null;
   clearSyncError: () => void;
+  remoteAiMessages: RemoteAiMessage[];
   savingsSummary: SavingsSummary;
   budgetSummary: BudgetSummary;
   activeMilestone: MilestoneThreshold | null;
@@ -611,8 +613,38 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<WorkspaceUser | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [remoteAiMessages, setRemoteAiMessages] = useState<RemoteAiMessage[]>(
+    [],
+  );
   const [activeMilestone, setActiveMilestone] =
     useState<MilestoneThreshold | null>(null);
+
+  const pendingIdPromisesRef = useRef<Map<string, Promise<string | null>>>(
+    new Map(),
+  );
+
+  const trackPendingId = useCallback(
+    (localId: string, promise: Promise<string | null>) => {
+      pendingIdPromisesRef.current.set(localId, promise);
+      void promise.finally(() => {
+        if (pendingIdPromisesRef.current.get(localId) === promise) {
+          pendingIdPromisesRef.current.delete(localId);
+        }
+      });
+    },
+    [],
+  );
+
+  const resolveServerId = useCallback(
+    async (id: string): Promise<string | null> => {
+      if (UUID_REGEX.test(id)) return id;
+      const pending = pendingIdPromisesRef.current.get(id);
+      if (!pending) return null;
+      const resolved = await pending;
+      return resolved && UUID_REGEX.test(resolved) ? resolved : null;
+    },
+    [],
+  );
 
   const clearSyncError = useCallback(() => {
     setSyncError(null);
@@ -715,6 +747,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
           setSnapshot(remoteSnapshot);
           setWeddingId(meRes.wedding.id);
           setMemberCount(Math.max(1, meRes.wedding.memberCount ?? 1));
+          setRemoteAiMessages(meRes.wedding.aiMessages ?? []);
           setMode("authenticated");
 
           if (typeof document !== "undefined") {
@@ -894,7 +927,9 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
       setSnapshot((prev) => ({
         ...prev,
-        savingEntries: [validated.data, ...prev.savingEntries],
+        savingEntries: [validated.data, ...prev.savingEntries].sort((a, b) =>
+          b.entryDate.localeCompare(a.entryDate),
+        ),
       }));
 
       if (crossed !== null) {
@@ -903,14 +938,14 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
         const activeWeddingId = weddingIdRef.current;
-        void createRemoteSavingEntry(activeWeddingId, {
+        const idPromise = createRemoteSavingEntry(activeWeddingId, {
           amount: validated.data.amount,
           source: validated.data.source,
           entryDate: validated.data.entryDate,
           note: validated.data.note,
         })
           .then((res) => {
-            const serverId = res.entry?.id ?? res.id;
+            const serverId = res.entry?.id ?? res.id ?? null;
             if (serverId && serverId !== localId) {
               setSnapshot((prev) => ({
                 ...prev,
@@ -919,15 +954,23 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
                 ),
               }));
             }
+            return serverId;
           })
           .catch((err) => {
             reportSyncFailure(err, "Gagal menyimpan setoran tabungan ke server.");
+            return null;
           });
+        trackPendingId(localId, idPromise);
       }
 
       return { ok: true, crossedMilestone: crossed };
     },
-    [snapshot.savingGoalAmount, snapshot.savingEntries, reportSyncFailure],
+    [
+      snapshot.savingGoalAmount,
+      snapshot.savingEntries,
+      reportSyncFailure,
+      trackPendingId,
+    ],
   );
 
   const updateSavingEntry = useCallback(
@@ -959,23 +1002,23 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
       setSnapshot((prev) => ({
         ...prev,
-        savingEntries: prev.savingEntries.map((item) =>
-          item.id === entryId ? validated.data : item,
-        ),
+        savingEntries: prev.savingEntries
+          .map((item) => (item.id === entryId ? validated.data : item))
+          .sort((a, b) => b.entryDate.localeCompare(a.entryDate)),
       }));
 
-      if (
-        modeRef.current === "authenticated" &&
-        weddingIdRef.current &&
-        UUID_REGEX.test(entryId)
-      ) {
-        void updateRemoteSavingEntry(weddingIdRef.current, entryId, {
-          amount: validated.data.amount,
-          source: validated.data.source,
-          entryDate: validated.data.entryDate,
-          note: validated.data.note,
-        }).catch((err) => {
-          reportSyncFailure(err, "Gagal memperbarui setoran tabungan ke server.");
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
+        void resolveServerId(entryId).then((serverId) => {
+          if (!serverId) return;
+          void updateRemoteSavingEntry(activeWeddingId, serverId, {
+            amount: validated.data.amount,
+            source: validated.data.source,
+            entryDate: validated.data.entryDate,
+            note: validated.data.note,
+          }).catch((err) => {
+            reportSyncFailure(err, "Gagal memperbarui setoran tabungan ke server.");
+          });
         });
       }
 
@@ -1062,39 +1105,44 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       }));
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
-        const safeVendorId =
-          validated.data.vendorId && UUID_REGEX.test(validated.data.vendorId)
-            ? validated.data.vendorId
+        const activeWeddingId = weddingIdRef.current;
+        const idPromise = (async () => {
+          const resolvedCategoryId =
+            (await resolveServerId(validated.data.categoryId)) ??
+            validated.data.categoryId;
+          const resolvedVendorId = validated.data.vendorId
+            ? await resolveServerId(validated.data.vendorId)
             : null;
-        void createRemoteExpense(weddingIdRef.current, {
-          categoryId: validated.data.categoryId,
-          vendorId: safeVendorId,
-          title: validated.data.title,
-          amount: validated.data.amount,
-          paymentType: validated.data.paymentType,
-          expenseDate: validated.data.expenseDate,
-          receiptKey: validated.data.receiptKey ?? null,
-          note: validated.data.note,
-        })
-          .then((res) => {
-            const serverId = res.expense?.id ?? res.id;
-            if (serverId && serverId !== localId) {
-              setSnapshot((prev) => ({
-                ...prev,
-                expenses: prev.expenses.map((item) =>
-                  item.id === localId ? { ...item, id: serverId } : item,
-                ),
-              }));
-            }
-          })
-          .catch((err) => {
-            reportSyncFailure(err, "Gagal menyimpan pengeluaran ke server.");
+          const res = await createRemoteExpense(activeWeddingId, {
+            categoryId: resolvedCategoryId,
+            vendorId: resolvedVendorId,
+            title: validated.data.title,
+            amount: validated.data.amount,
+            paymentType: validated.data.paymentType,
+            expenseDate: validated.data.expenseDate,
+            receiptKey: validated.data.receiptKey ?? null,
+            note: validated.data.note,
           });
+          const serverId = res.expense?.id ?? res.id ?? null;
+          if (serverId && serverId !== localId) {
+            setSnapshot((prev) => ({
+              ...prev,
+              expenses: prev.expenses.map((item) =>
+                item.id === localId ? { ...item, id: serverId } : item,
+              ),
+            }));
+          }
+          return serverId;
+        })().catch((err) => {
+          reportSyncFailure(err, "Gagal menyimpan pengeluaran ke server.");
+          return null;
+        });
+        trackPendingId(localId, idPromise);
       }
 
       return { ok: true };
     },
-    [reportSyncFailure],
+    [reportSyncFailure, resolveServerId, trackPendingId],
   );
 
   const updateExpense = useCallback(
@@ -1192,18 +1240,18 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev,
         savingEntries: prev.savingEntries.filter((e) => e.id !== entryId),
       }));
-      if (
-        modeRef.current === "authenticated" &&
-        weddingIdRef.current &&
-        UUID_REGEX.test(entryId)
-      ) {
-        void deleteRemoteSavingEntry(weddingIdRef.current, entryId).catch(() => {
-          // Non-blocking sync
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
+        void resolveServerId(entryId).then((serverId) => {
+          if (!serverId) return;
+          void deleteRemoteSavingEntry(activeWeddingId, serverId).catch((err) => {
+            reportSyncFailure(err, "Gagal menghapus setoran tabungan di server.");
+          });
         });
       }
       return { ok: true };
     },
-    [],
+    [reportSyncFailure, resolveServerId],
   );
 
   const addBudgetCategory = useCallback(
@@ -1238,12 +1286,13 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       }));
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
-        void createRemoteBudgetCategory(weddingIdRef.current, {
+        const activeWeddingId = weddingIdRef.current;
+        const idPromise = createRemoteBudgetCategory(activeWeddingId, {
           name: validated.data.name,
           allocatedAmount: validated.data.allocatedAmount,
         })
           .then((res) => {
-            const serverId = res.category?.id ?? res.id;
+            const serverId = res.category?.id ?? res.id ?? null;
             if (serverId && serverId !== localId) {
               setSnapshot((prev) => ({
                 ...prev,
@@ -1255,15 +1304,18 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
                 ),
               }));
             }
+            return serverId;
           })
-          .catch(() => {
-            // Keep optimistic state
+          .catch((err) => {
+            reportSyncFailure(err, "Gagal menambah kategori budget ke server.");
+            return null;
           });
+        trackPendingId(localId, idPromise);
       }
 
       return { ok: true };
     },
-    [],
+    [reportSyncFailure, trackPendingId],
   );
 
   const updateBudgetCategory = useCallback(
@@ -1307,22 +1359,22 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ),
       }));
 
-      if (
-        modeRef.current === "authenticated" &&
-        weddingIdRef.current &&
-        UUID_REGEX.test(catId)
-      ) {
-        void updateRemoteBudgetCategory(weddingIdRef.current, catId, {
-          name: nextName,
-          allocatedAmount: parsedAmount.data,
-        }).catch(() => {
-          // Keep optimistic state
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
+        void resolveServerId(catId).then((serverId) => {
+          if (!serverId) return;
+          void updateRemoteBudgetCategory(activeWeddingId, serverId, {
+            name: nextName,
+            allocatedAmount: parsedAmount.data,
+          }).catch((err) => {
+            reportSyncFailure(err, "Gagal memperbarui kategori budget di server.");
+          });
         });
       }
 
       return { ok: true };
     },
-    [],
+    [reportSyncFailure, resolveServerId],
   );
 
   const deleteBudgetCategory = useCallback(
@@ -1343,21 +1395,21 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         budgetCategories: prev.budgetCategories.filter((c) => c.id !== catId),
       }));
 
-      if (
-        modeRef.current === "authenticated" &&
-        weddingIdRef.current &&
-        UUID_REGEX.test(catId)
-      ) {
-        void deleteRemoteBudgetCategory(weddingIdRef.current, catId).catch(
-          () => {
-            // Non-blocking sync
-          },
-        );
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
+        void resolveServerId(catId).then((serverId) => {
+          if (!serverId) return;
+          void deleteRemoteBudgetCategory(activeWeddingId, serverId).catch(
+            (err) => {
+              reportSyncFailure(err, "Gagal menghapus kategori budget di server.");
+            },
+          );
+        });
       }
 
       return { ok: true };
     },
-    [],
+    [reportSyncFailure, resolveServerId],
   );
 
   const deleteExpense = useCallback(
@@ -1367,18 +1419,18 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev,
         expenses: prev.expenses.filter((e) => e.id !== expenseId),
       }));
-      if (
-        modeRef.current === "authenticated" &&
-        weddingIdRef.current &&
-        UUID_REGEX.test(expenseId)
-      ) {
-        void deleteRemoteExpense(weddingIdRef.current, expenseId).catch(() => {
-          // Non-blocking sync
+      if (modeRef.current === "authenticated" && weddingIdRef.current) {
+        const activeWeddingId = weddingIdRef.current;
+        void resolveServerId(expenseId).then((serverId) => {
+          if (!serverId) return;
+          void deleteRemoteExpense(activeWeddingId, serverId).catch((err) => {
+            reportSyncFailure(err, "Gagal menghapus pengeluaran di server.");
+          });
         });
       }
       return { ok: true };
     },
-    [],
+    [reportSyncFailure, resolveServerId],
   );
 
   const addVendor = useCallback(
@@ -1430,7 +1482,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         const validCategoryId =
           matchedCat && UUID_REGEX.test(matchedCat.id) ? matchedCat.id : null;
 
-        void createRemoteVendor(activeWeddingId, {
+        const idPromise = createRemoteVendor(activeWeddingId, {
           categoryId: validCategoryId,
           name: validated.data.name,
           city: validated.data.city,
@@ -1440,7 +1492,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
           surveyScheduledAt: validated.data.surveyScheduledAt ?? null,
         })
           .then((res) => {
-            const serverId = res.vendor?.id ?? res.id;
+            const serverId = res.vendor?.id ?? res.id ?? null;
             if (serverId && serverId !== localId) {
               setSnapshot((prev) => ({
                 ...prev,
@@ -1466,15 +1518,18 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
                   reportSyncFailure(err, "Gagal menyimpan detail survey vendor."),
               );
             }
+            return serverId;
           })
           .catch((err) => {
             reportSyncFailure(err, "Gagal menyimpan vendor baru ke server.");
+            return null;
           });
+        trackPendingId(localId, idPromise);
       }
 
       return { ok: true };
     },
-    [reportSyncFailure],
+    [reportSyncFailure, trackPendingId],
   );
 
   const updateVendorDetails = useCallback(
@@ -1697,7 +1752,8 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
             : prev.concept.priorities ?? [];
 
         if (modeRef.current === "authenticated" && weddingIdRef.current) {
-          void updateRemoteConcept(weddingIdRef.current, {
+          const activeWeddingId = weddingIdRef.current;
+          void updateRemoteConcept(activeWeddingId, {
             ...partial,
             ...(partial.referenceLinks !== undefined
               ? { referenceLinks: nextLinks }
@@ -1711,10 +1767,19 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
           }).catch((err) => {
             reportSyncFailure(err, "Gagal menyimpan konsep pernikahan ke server.");
           });
+          if (partial.guestEstimate !== undefined) {
+            void updateRemoteWeddingProfile(activeWeddingId, {
+              guestEstimate: partial.guestEstimate,
+            }).catch(() => {});
+          }
         }
 
         return {
           ...prev,
+          profile:
+            partial.guestEstimate !== undefined
+              ? { ...prev.profile, guestEstimate: partial.guestEstimate }
+              : prev.profile,
           concept: {
             ...validated.data,
             paletteHexes: nextPalette,
@@ -1739,12 +1804,12 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
         void updateRemoteConcept(weddingIdRef.current, {
           themePreset: preset,
-        }).catch(() => {
-          // Keep optimistic state
+        }).catch((err) => {
+          reportSyncFailure(err, "Gagal menyimpan pilihan tema ke server.");
         });
       }
     },
-    [],
+    [reportSyncFailure],
   );
 
   const applyAiDraft = useCallback(
@@ -1891,6 +1956,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       isSyncing,
       syncError,
       clearSyncError,
+      remoteAiMessages,
       savingsSummary,
       budgetSummary,
       activeMilestone,
@@ -1928,6 +1994,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       isSyncing,
       syncError,
       clearSyncError,
+      remoteAiMessages,
       savingsSummary,
       budgetSummary,
       activeMilestone,

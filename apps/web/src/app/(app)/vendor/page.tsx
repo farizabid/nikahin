@@ -268,16 +268,26 @@ export default function VendorPage() {
   }, []);
 
   const availableCategories = useMemo(() => {
-    const set = new Set<string>();
+    const seen = new Set<string>();
+    const result: string[] = [];
+    const pushUnique = (raw: string) => {
+      const trimmed = raw.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      result.push(trimmed);
+    };
+
     for (const cat of snapshot.budgetCategories) {
-      if (cat.name.trim()) set.add(cat.name.trim());
+      pushUnique(cat.name);
     }
-    set.add("Dokumentasi");
-    set.add("WO & MC");
+    pushUnique("Dokumentasi");
+    pushUnique("WO & MC");
     for (const v of snapshot.vendors) {
-      if (v.category.trim()) set.add(v.category.trim());
+      pushUnique(v.category);
     }
-    return Array.from(set);
+    return result;
   }, [snapshot.budgetCategories, snapshot.vendors]);
 
   const filteredVendors = useMemo(() => {
@@ -848,15 +858,13 @@ export default function VendorPage() {
                 id="ven-category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 py-2.5 text-sm font-medium leading-normal text-ink-primary focus:border-brand-accent focus:outline-none"
               >
-                {snapshot.budgetCategories.map((cat) => (
-                  <option key={cat.id} value={cat.name}>
-                    {cat.name}
+                {availableCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
                   </option>
                 ))}
-                <option value="Dokumentasi">Dokumentasi</option>
-                <option value="WO & MC">WO &amp; MC</option>
               </select>
             </div>
 
@@ -926,7 +934,7 @@ export default function VendorPage() {
                 id="ven-status"
                 value={status}
                 onChange={(e) => setStatus(e.target.value as VendorStatus)}
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 py-2.5 text-sm font-medium leading-normal text-ink-primary focus:border-brand-accent focus:outline-none"
               >
                 {VENDOR_STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -1182,7 +1190,7 @@ export default function VendorPage() {
               id="vendor-category-filter"
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white/95 px-4 text-sm font-medium text-brand-primary focus:border-brand-accent focus:outline-none"
+              className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white/95 px-4 py-2.5 text-sm font-medium leading-normal text-brand-primary focus:border-brand-accent focus:outline-none"
             >
               <option value="all">Semua Kategori ({snapshot.vendors.length})</option>
               {availableCategories.map((cat) => (
@@ -1438,7 +1446,7 @@ export default function VendorPage() {
                             e.target.value as VendorStatus,
                           )
                         }
-                        className="min-h-[44px] w-full rounded-xl border border-brand-primary/15 bg-brand-tint/60 px-3 text-xs font-semibold text-brand-primary focus:border-brand-accent focus:bg-white focus:outline-none"
+                        className="min-h-[44px] w-full rounded-xl border border-brand-primary/15 bg-brand-tint/60 px-3 py-2.5 text-xs font-semibold leading-normal text-brand-primary focus:border-brand-accent focus:bg-white focus:outline-none"
                       >
                         {VENDOR_STATUSES.map((st) => (
                           <option key={st} value={st}>
@@ -1546,7 +1554,7 @@ export default function VendorPage() {
               setDetailVendorId(null);
               setConfirmDeleteVendor(false);
             }}
-            className="fixed inset-0 z-[64] flex items-center justify-center bg-[#101B30]/55 p-3 backdrop-blur-sm sm:p-6"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-[#101B30]/55 p-3 backdrop-blur-sm sm:p-6"
           >
             <motion.div
               role="dialog"
@@ -1618,7 +1626,7 @@ export default function VendorPage() {
                       id="detail-ven-category"
                       value={editCategory}
                       onChange={(e) => setEditCategory(e.target.value)}
-                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 py-2.5 text-sm font-medium leading-normal text-ink-primary focus:border-brand-accent focus:outline-none"
                     >
                       {availableCategories.map((cat) => (
                         <option key={cat} value={cat}>
@@ -1676,7 +1684,7 @@ export default function VendorPage() {
                       onChange={(e) =>
                         setEditStatus(e.target.value as VendorStatus)
                       }
-                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm font-medium text-ink-primary focus:border-brand-accent focus:outline-none"
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 py-2.5 text-sm font-medium leading-normal text-ink-primary focus:border-brand-accent focus:outline-none"
                     >
                       {VENDOR_STATUSES.map((st) => (
                         <option key={st} value={st}>
@@ -1995,7 +2003,7 @@ export default function VendorPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setGalleryVendorId(null)}
-            className="fixed inset-0 z-[65] flex items-center justify-center bg-[#101B30]/60 p-3 backdrop-blur-sm sm:p-6"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-[#101B30]/60 p-3 backdrop-blur-sm sm:p-6"
           >
             <motion.div
               role="dialog"
@@ -2286,7 +2294,7 @@ export default function VendorPage() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowCompareModal(false)}
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-[#101B30]/50 p-3 backdrop-blur-sm sm:p-6"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-[#101B30]/50 p-3 backdrop-blur-sm sm:p-6"
           >
             <motion.div
               role="dialog"

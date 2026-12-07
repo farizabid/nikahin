@@ -11,7 +11,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { AiActionDraftSchema, type AiActionDraft } from "@repo/validation";
-import { useGuestWorkspace } from "@/lib/guest-store";
+import { useGuestWorkspace, type RemoteAiMessage } from "@/lib/guest-store";
 import { parseLocalAiPrompt } from "@/lib/ai-draft-parser";
 import {
   ApiError,
@@ -29,9 +29,44 @@ interface ChatTurn {
   content: string;
   draft?: AiActionDraft | null;
   serverDraftId?: string | null;
-  draftStatus?: "pending" | "confirming" | "confirmed" | "edited";
+  draftStatus?: "pending" | "confirming" | "confirmed" | "cancelled" | "edited";
   sourcePrompt?: string;
   engine?: "gemini" | "local";
+}
+
+const WELCOME_TURN: ChatTurn = {
+  id: "welcome",
+  role: "assistant",
+  content:
+    'Halo! Ceritakan saja santai — misal "catat tabungan 5 juta" atau "DP gedung 10 juta". Aku siapkan kartu pratinjaunya dulu sebelum disimpan.',
+};
+
+function mapRemoteMessagesToTurns(messages: RemoteAiMessage[]): ChatTurn[] {
+  return messages.map((msg, idx) => {
+    const safeDraft = msg.draft
+      ? parseSafeAiDraft({
+          actionType: msg.draft.actionType,
+          payload: msg.draft.payload,
+        })
+      : null;
+
+    const prevMsg = idx > 0 ? messages[idx - 1] : null;
+    const sourcePrompt =
+      msg.role === "assistant" && prevMsg?.role === "user"
+        ? prevMsg.content
+        : undefined;
+
+    return {
+      id: msg.id,
+      role: msg.role,
+      content: msg.content,
+      draft: safeDraft,
+      serverDraftId: safeDraft && msg.draft?.id ? msg.draft.id : null,
+      draftStatus: safeDraft && msg.draft ? msg.draft.status : undefined,
+      sourcePrompt,
+      engine: msg.role === "assistant" ? "gemini" : undefined,
+    };
+  });
 }
 
 const SUGGESTION_PROMPTS = [
@@ -78,6 +113,7 @@ export function AiConciergePanel({
     snapshot,
     mode,
     weddingId,
+    remoteAiMessages,
     savingsSummary,
     budgetSummary,
     applyAiDraft,
@@ -91,16 +127,34 @@ export function AiConciergePanel({
     null,
   );
   const [remainingQuota, setRemainingQuota] = useState<number | null>(null);
-  const [turns, setTurns] = useState<ChatTurn[]>([
-    {
-      id: "welcome",
-      role: "assistant",
-      content:
-        "Halo! Ceritakan saja santai — misal \"catat tabungan 5 juta\" atau \"DP gedung 10 juta\". Aku siapkan kartu pratinjaunya dulu sebelum disimpan.",
-    },
-  ]);
+  const [turns, setTurns] = useState<ChatTurn[]>(() =>
+    mode === "authenticated" && remoteAiMessages.length > 0
+      ? mapRemoteMessagesToTurns(remoteAiMessages)
+      : [WELCOME_TURN],
+  );
 
+  const prevModeRef = useRef(mode);
   const streamRef = useRef<HTMLDivElement>(null);
+
+  // Hydrate authenticated AI chat history from remoteAiMessages (GAP-03)
+  useEffect(() => {
+    if (prevModeRef.current === "authenticated" && mode === "guest") {
+      setTurns([WELCOME_TURN]);
+      setActiveEngine(null);
+      setRemainingQuota(null);
+    }
+    prevModeRef.current = mode;
+
+    if (mode !== "authenticated" || remoteAiMessages.length === 0) return;
+
+    setTurns((prev) => {
+      const isDefaultOrEmpty =
+        prev.length === 0 || (prev.length === 1 && prev[0]?.id === "welcome");
+      if (!isDefaultOrEmpty) return prev;
+      return mapRemoteMessagesToTurns(remoteAiMessages);
+    });
+    setActiveEngine((prev) => prev ?? "gemini");
+  }, [mode, remoteAiMessages]);
 
   useEffect(() => {
     const el = streamRef.current;
@@ -132,6 +186,11 @@ export function AiConciergePanel({
   const sendPrompt = async (rawText: string) => {
     const trimmed = rawText.trim();
     if (!trimmed || isSending) return;
+
+    const historyForGuest = turns
+      .filter((t) => t.id !== "welcome")
+      .slice(-10)
+      .map((t) => ({ role: t.role, content: t.content }));
 
     const userTurn: ChatTurn = {
       id: `u_${Date.now()}`,
@@ -171,6 +230,7 @@ export function AiConciergePanel({
               engine: "gemini",
             },
           ]);
+          void refreshFromServer();
           return;
         }
 
@@ -219,6 +279,7 @@ export function AiConciergePanel({
       const res = await sendGuestAiChat({
         message: trimmed,
         contextSummary,
+        history: historyForGuest,
       });
 
       if (res.mode === "gemini") {
@@ -344,9 +405,11 @@ export function AiConciergePanel({
     serverDraftId?: string | null,
   ) => {
     if (mode === "authenticated" && weddingId && serverDraftId) {
-      void cancelAiDraft(weddingId, serverDraftId).catch(() => {
-        // Best-effort cancel
-      });
+      void cancelAiDraft(weddingId, serverDraftId)
+        .then(() => refreshFromServer())
+        .catch(() => {
+          // Best-effort cancel
+        });
     }
 
     setTurns((prev) =>
@@ -467,6 +530,11 @@ export function AiConciergePanel({
                     {turn.draftStatus === "edited" && (
                       <span className="text-[11px] font-medium text-ink-muted">
                         Dibatalkan untuk diubah
+                      </span>
+                    )}
+                    {turn.draftStatus === "cancelled" && (
+                      <span className="text-[11px] font-medium text-ink-muted">
+                        Dibatalkan
                       </span>
                     )}
                   </div>

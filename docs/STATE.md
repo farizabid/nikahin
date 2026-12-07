@@ -4,9 +4,9 @@
 
 ---
 
-## 1. Status Terkini (Per 2026-12-06)
+## 1. Status Terkini (Per 2026-12-07)
 - **Nama Brand Final (Terkunci):** **Nikah*in*** · **Tagline:** *Nikahin tanpa ribet*
-- **Fase Aktif:** **MVP FULL REDESIGN + STRICT AC SIGN-OFF (12/12 PASS · 0 Blocker / 0 Major)** — Seluruh 4 integrasi live aktif (`dbConfigured`, `r2Configured`, `geminiConfigured`, `googleAuthConfigured` = `true`), redesign 2 halaman terpisah (`/budget` & `/pengeluaran`) selesai, dan seluruh 19 AC gap ketat (`ST-01`–`ST-10`, termasuk `DEF-01` pada `GuestChatBodySchema`) ditutup & terverifikasi (`5/5 Typecheck`, `35/35 Vitest`, `12/12 Next Build`, `9/9 Live HTTP 200 OK`).
+- **Fase Aktif:** **MVP FULL REDESIGN + LIVE BROWSER E2E & STRICT PRD SIGN-OFF (0 Blocker · 0 Major · 0 Console Errors · 0 Mobile Overflow)** — Seluruh 4 integrasi live aktif (`dbConfigured`, `r2Configured`, `geminiConfigured`, `googleAuthConfigured` = `true`), redesign `/budget` & `/pengeluaran` teruji langsung di browser desktop (`1440px`) + mobile (`390px`), seluruh 19 AC gap awal + 4 Major gap lanjutan (`GAP-01`–`GAP-04`) + 2 optimasi CPU/GPU (`PERF-01`–`PERF-02`) + 6 polish UI browser selesai & terverifikasi (`5/5 Typecheck`, `35/35 Vitest`, `12/12 Next Build`, `9/9 Live HTTP 200 OK`).
 - **Desain & UX Terkunci (Sudah Dipoles & Lolos Uji HP/Web):**
   - Intro tanpa crop cincin tangan cowo (`/`), `/start` (`/mulai` redirect `307`) dengan ilustrasi anime pengantin Indonesia serong altar tajam (741 KB asli, tanpa wash kabut) & framing 3-kolom terbuka tengah, navigasi top-bar solid di Desktop + flush bottom-bar solid di Mobile (0 overlap, RGB CSS tokens anti-transparan), kelopak sakura GPU CSS di tepi kiri-kanan seluruh tab (`AppShell.tsx`), serta upload/gallery/HTML5 video player untuk Foto & Video Survey Vendor (`<= 25 MB`).
   - **`/budget` (ACC Redesign):** Living Squarified Proportional Treemap + Simulasi Tamu (`100–600 pax`) + 3 resep nikah Indonesia (`Intimate`/`Ballroom`/`Akad`, draft preview 60fps tanpa PATCH spam) + Cinematic Spring-Damped 3D Spotlight saat hover (`useSpotlight3D`) + Right Precision Inspector + 9 kategori preset Indonesia + zero gimmick terlarang.

@@ -70,6 +70,14 @@ export interface RemoteConcept {
   referenceLinks?: string[] | null;
 }
 
+export interface RemoteAiMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt?: string;
+  draft: (ServerAiDraft & { status: "pending" | "confirmed" | "cancelled" }) | null;
+}
+
 export interface RemoteWedding {
   id: string;
   profile: OnboardingProfile;
@@ -79,6 +87,7 @@ export interface RemoteWedding {
   expenses: Expense[];
   vendors: RemoteVendor[];
   concept: RemoteConcept;
+  aiMessages?: RemoteAiMessage[];
   memberCount: number;
 }
 
@@ -559,6 +568,7 @@ export async function parseReceiptWithAi(body: {
 export async function sendGuestAiChat(body: {
   message: string;
   contextSummary: GuestAiContextSummary;
+  history?: Array<{ role: "user" | "assistant"; content: string }>;
 }): Promise<GuestAiChatResponse> {
   return requestJson<GuestAiChatResponse>("/api/v1/ai/guest-chat", {
     method: "POST",
