@@ -136,7 +136,12 @@
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.font-serif {
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.015em;
 }
 
 /* ============================================================
@@ -431,7 +436,7 @@
 }
 
 .intro-wordmark {
-  font-family: var(--font-serif), "Cormorant Garamond", Georgia, serif;
+  font-family: var(--font-serif), "Playfair Display", Georgia, serif;
   font-size: clamp(56px, 6.8vw, 84px);
   font-weight: 600;
   line-height: 0.98;

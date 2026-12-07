@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import {
-  Cormorant_Garamond,
   Great_Vibes,
+  Playfair_Display,
   Plus_Jakarta_Sans,
 } from "next/font/google";
 import type { ReactNode } from "react";
 import { GuestWorkspaceProvider } from "@/lib/guest-store";
 import "./globals.css";
 
-const cormorant = Cormorant_Garamond({
+const playfair = Playfair_Display({
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
+  weight: ["600", "700", "800"],
   style: ["normal", "italic"],
   variable: "--font-serif",
   display: "swap",
@@ -18,7 +18,7 @@ const cormorant = Cormorant_Garamond({
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  weight: ["400", "500", "600", "700", "800"],
   variable: "--font-sans",
   display: "swap",
 });
@@ -54,7 +54,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       lang="id"
       data-theme="navy-gold"
       suppressHydrationWarning
-      className={`${cormorant.variable} ${jakarta.variable} ${greatVibes.variable}`}
+      className={`${playfair.variable} ${jakarta.variable} ${greatVibes.variable}`}
     >
       <head>
         <script

@@ -95,119 +95,190 @@ export function AppShell({ children }: { children: ReactNode }) {
       {/* Ambient Falling Sakura Petals (Pure GPU CSS, Left & Right margins across ALL app tabs) */}
       <SakuraSidePetals />
 
-      {/* Solid Fixed Top Bar — 100% opaque on Mobile & Desktop, hosts Desktop Nav so ZERO floating bottom bar overlaps content */}
+      {/* Mobile Fixed Top Bar (< 768px only; Desktop uses collapsible left sidebar) */}
       <header
-        className="fixed inset-x-0 top-0 z-30 border-b border-brand-primary/10 bg-canvas shadow-[0_4px_18px_-12px_rgba(16,27,48,0.16)]"
+        className="fixed inset-x-0 top-0 z-30 border-b border-brand-primary/10 bg-canvas shadow-[0_4px_18px_-12px_rgba(16,27,48,0.16)] md:hidden"
         style={{
           backgroundColor: "var(--bg-canvas)",
           transform: "translate3d(0, 0, 0)",
           backfaceVisibility: "hidden",
         }}
       >
-        <div className="mx-auto flex h-16 max-w-[1380px] items-center justify-between gap-2 px-4 sm:px-6 lg:gap-3 lg:px-8 xl:px-10">
-          {/* Left: Brand Wordmark */}
-          <div className="flex min-w-0 shrink-0 items-center gap-2 lg:gap-3">
-            <Link
-              href={logoHref}
-              title={
-                pathname === "/home"
-                  ? "Kembali ke layar intro Nikahin"
-                  : "Ke Beranda Nikahin"
-              }
-              className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full pr-1 lg:gap-2"
-            >
-              <svg viewBox="0 0 88 52" className="h-5 w-auto sm:h-6 lg:h-7" fill="none" aria-hidden="true">
-                <circle cx="31" cy="28" r="17" stroke="var(--brand-accent)" strokeWidth="3.6" />
-                <circle cx="57" cy="28" r="17" stroke="var(--brand-primary)" strokeWidth="2.8" />
-                <path d="M57 5 L61.5 10.5 L57 15 L52.5 10.5 Z" fill="var(--brand-accent)" />
-              </svg>
-              <span className="font-serif text-lg font-semibold tracking-tight text-brand-primary sm:text-xl lg:text-2xl">
-                Nikah<span className="italic text-brand-accent">in</span>
-              </span>
-            </Link>
-          </div>
-
-          {/* Center (Desktop md+): Clean Horizontal Pill Navigation — ZERO bottom overlap on cards & ZERO clipping on narrow md! */}
-          <nav
-            aria-label="Navigasi utama Nikahin"
-            className="hidden min-w-0 items-center gap-0.5 rounded-full border border-brand-primary/10 bg-white/95 p-1 shadow-sm md:flex lg:gap-1"
+        <div className="mx-auto flex h-16 items-center justify-between gap-2 px-4 sm:px-6">
+          <Link
+            href={logoHref}
+            title={
+              pathname === "/home"
+                ? "Kembali ke layar intro Nikahin"
+                : "Ke Beranda Nikahin"
+            }
+            className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full pr-1"
           >
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const active =
-                pathname === item.href || pathname.startsWith(`${item.href}/`);
-              const compactLabel =
-                "shortLabel" in item ? item.shortLabel : item.label;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    "relative flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold transition-colors lg:px-3 lg:text-[13px] xl:px-3.5",
-                    active
-                      ? "bg-brand-primary text-white shadow-sm"
-                      : "text-ink-secondary hover:bg-brand-tint hover:text-brand-primary",
-                  )}
-                >
-                  <Icon className="hidden h-4 w-4 shrink-0 lg:block" />
-                  <span className="lg:hidden">{compactLabel}</span>
-                  <span className="hidden lg:inline">{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+            <svg viewBox="0 0 88 52" className="h-5 w-auto sm:h-6" fill="none" aria-hidden="true">
+              <circle cx="31" cy="28" r="17" stroke="var(--brand-accent)" strokeWidth="3.6" />
+              <circle cx="57" cy="28" r="17" stroke="var(--brand-primary)" strokeWidth="2.8" />
+              <path d="M57 5 L61.5 10.5 L57 15 L52.5 10.5 Z" fill="var(--brand-accent)" />
+            </svg>
+            <span className="font-serif text-lg font-bold tracking-tight text-brand-primary sm:text-xl">
+              Nikah<span className="italic text-brand-accent">in</span>
+            </span>
+          </Link>
 
-          {/* Right: Session/Invite + Quick Record + Desktop AI Button */}
-          <div className="flex shrink-0 items-center gap-1.5 lg:gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={() => setInviteOpen(true)}
               aria-label={statusPillText}
               title={statusPillText}
-              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-brand-border-accent bg-white text-brand-primary shadow-sm transition-colors hover:bg-brand-accent-tint xl:w-auto xl:gap-2 xl:px-3.5"
+              className="relative flex h-11 w-11 items-center justify-center rounded-full border border-brand-border-accent bg-white text-brand-primary shadow-sm transition-colors hover:bg-brand-accent-tint"
             >
               <span
                 className={cn(
-                  "absolute right-2 top-2 h-2 w-2 rounded-full xl:static",
+                  "absolute right-2 top-2 h-2 w-2 rounded-full",
                   isAuthenticated ? "bg-emerald-500" : "bg-brand-accent",
                 )}
               />
-              <Users className="h-4 w-4 xl:hidden" />
-              <span className="hidden text-xs font-medium text-ink-secondary xl:inline">
-                {isAuthenticated
-                  ? memberCount >= 2
-                    ? "Tersinkron berdua"
-                    : "Undang pasangan"
-                  : "Mode tamu"}
-              </span>
+              <Users className="h-4 w-4" />
             </button>
 
             <button
               type="button"
               onClick={() => setQuickOpen(true)}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-brand-primary/15 bg-white px-3 text-xs font-semibold text-brand-primary shadow-sm transition-colors hover:border-brand-accent hover:bg-brand-accent-tint lg:px-4 lg:text-sm"
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-brand-primary/15 bg-white px-3 text-xs font-semibold text-brand-primary shadow-sm transition-colors hover:border-brand-accent hover:bg-brand-accent-tint"
             >
               <Plus className="h-4 w-4 text-brand-accent-dark" />
-              <span className="hidden lg:inline">Catat Cepat</span>
-              <span className="lg:hidden">Catat</span>
-            </button>
-
-            {/* Desktop AI Trigger (hidden on mobile because mobile has dedicated raised center AI Orb in bottom bar) */}
-            <button
-              type="button"
-              onClick={openAiSheet}
-              className="hidden min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-brand-primary to-brand-primary-soft px-3 text-xs font-semibold text-white shadow-jewel transition-transform hover:-translate-y-0.5 md:inline-flex lg:gap-2 lg:px-4 lg:text-sm"
-            >
-              <Sparkles className="h-4 w-4 text-brand-accent-light" />
-              <span className="hidden lg:inline">Tanya AI</span>
-              <span className="lg:hidden">AI</span>
+              <span>Catat</span>
             </button>
           </div>
         </div>
       </header>
 
-      {/* Main Content Canvas — NO z-index stacking context so page modals/drawers (z-[70]) paint cleanly above top/bottom bars */}
-      <main className="relative mx-auto max-w-[1380px] px-4 pb-28 pt-20 sm:px-6 sm:pt-24 md:pb-14 lg:px-10">
+      {/* Desktop Left Collapsible Hover-to-Expand Sidebar (md+) */}
+      <aside
+        aria-label="Sidebar navigasi Nikahin"
+        className="group/sidebar fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col justify-between overflow-x-hidden border-r border-brand-primary/10 bg-surface-card py-5 shadow-[4px_0_24px_-16px_rgba(16,27,48,0.14)] transition-[width,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:w-[248px] hover:shadow-[18px_0_48px_-22px_rgba(16,27,48,0.24)] focus-within:w-[248px] focus-within:shadow-[18px_0_48px_-22px_rgba(16,27,48,0.24)] md:flex"
+      >
+        {/* Top: Brand Emblem + Wordmark Reveal */}
+        <div className="px-3">
+          <Link
+            href={logoHref}
+            title={
+              pathname === "/home"
+                ? "Kembali ke layar intro Nikahin"
+                : "Ke Beranda Nikahin"
+            }
+            className="flex min-h-[48px] items-center gap-3 overflow-hidden rounded-2xl px-1.5 transition-colors hover:bg-brand-tint/70"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center">
+              <svg viewBox="0 0 88 52" className="h-6 w-auto" fill="none" aria-hidden="true">
+                <circle cx="31" cy="28" r="17" stroke="var(--brand-accent)" strokeWidth="4" />
+                <circle cx="57" cy="28" r="17" stroke="var(--brand-primary)" strokeWidth="3.2" />
+                <path d="M57 5 L61.5 10.5 L57 15 L52.5 10.5 Z" fill="var(--brand-accent)" />
+              </svg>
+            </span>
+            <div className="min-w-0 whitespace-nowrap opacity-0 transition-opacity duration-200 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
+              <span className="block font-serif text-xl font-bold leading-none tracking-tight text-brand-primary">
+                Nikah<span className="italic text-brand-accent">in</span>
+              </span>
+              <span className="mt-0.5 block text-[10px] font-medium text-ink-muted">
+                Nikahin tanpa ribet
+              </span>
+            </div>
+          </Link>
+        </div>
+
+        {/* Middle: Vertical Primary Navigation Links */}
+        <nav
+          aria-label="Navigasi utama Nikahin"
+          className="mt-6 flex flex-1 flex-col gap-1.5 px-3"
+        >
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                title={item.label}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "flex min-h-[46px] items-center gap-3 overflow-hidden rounded-2xl px-3.5 text-sm font-semibold transition-colors",
+                  active
+                    ? "bg-brand-primary text-white shadow-sm"
+                    : "text-ink-secondary hover:bg-brand-tint hover:text-brand-primary",
+                )}
+              >
+                <Icon
+                  className={cn(
+                    "h-5 w-5 shrink-0",
+                    active ? "text-brand-accent-light" : "text-current",
+                  )}
+                  aria-hidden="true"
+                />
+                <span className="whitespace-nowrap opacity-0 transition-opacity duration-200 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
+                  {item.label}
+                </span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Bottom: Quick Actions & Couple Sync Status */}
+        <div className="mt-4 flex flex-col gap-2 border-t border-brand-primary/10 px-3 pt-4">
+          <button
+            type="button"
+            onClick={() => setQuickOpen(true)}
+            title="Catat Cepat"
+            className="flex min-h-[46px] items-center gap-3 overflow-hidden rounded-2xl border border-brand-primary/15 bg-canvas/80 px-3.5 text-xs font-semibold text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-accent-tint"
+          >
+            <Plus className="h-5 w-5 shrink-0 text-brand-accent-dark" aria-hidden="true" />
+            <span className="whitespace-nowrap opacity-0 transition-opacity duration-200 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
+              Catat Cepat
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={openAiSheet}
+            title="Tanya Asisten AI"
+            className="flex min-h-[46px] items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-r from-brand-primary to-brand-primary-soft px-3.5 text-xs font-semibold text-white shadow-jewel transition-transform hover:-translate-y-0.5"
+          >
+            <Sparkles className="h-5 w-5 shrink-0 text-brand-accent-light" aria-hidden="true" />
+            <span className="whitespace-nowrap opacity-0 transition-opacity duration-200 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
+              Tanya Asisten AI
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setInviteOpen(true)}
+            aria-label={statusPillText}
+            title={statusPillText}
+            className="relative flex min-h-[46px] items-center gap-3 overflow-hidden rounded-2xl border border-brand-border-accent bg-brand-accent-tint/60 px-3.5 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint"
+          >
+            <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
+              <Users className="h-4 w-4" aria-hidden="true" />
+              <span
+                className={cn(
+                  "absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ring-2 ring-surface-card",
+                  isAuthenticated ? "bg-emerald-500" : "bg-brand-accent",
+                )}
+              />
+            </span>
+            <span className="truncate whitespace-nowrap text-left opacity-0 transition-opacity duration-200 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
+              {isAuthenticated
+                ? memberCount >= 2
+                  ? "Tersinkron berdua"
+                  : "Undang pasangan"
+                : "Mode tamu · Masuk"}
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Canvas — Left offset matches collapsed 76px sidebar on md+; NO z-index stacking context so page modals (z-[70]) paint above bars */}
+      <main className="relative mx-auto max-w-[1440px] px-4 pb-28 pt-20 sm:px-6 sm:pt-24 md:pb-14 md:pl-[104px] md:pr-8 md:pt-8 lg:pl-[112px] lg:pr-10">
         {/* Mobile Quick Sub-Menu Strip (non-sticky, scrolls naturally) so Vendor & Konsep are always 1 tap away */}
         <div className="mb-4 flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
           {MOBILE_SECONDARY_NAV.map((item) => {
@@ -357,7 +428,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.98 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="fixed right-4 top-20 z-[70] flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-2xl border border-rose-200 bg-white/95 p-3.5 text-rose-900 shadow-spatial backdrop-blur-md sm:right-6"
+            className="fixed right-4 top-20 z-[70] flex w-[calc(100vw-2rem)] max-w-sm items-start gap-3 rounded-2xl border border-rose-200 bg-white/95 p-3.5 text-rose-900 shadow-spatial backdrop-blur-md sm:right-6 md:top-6"
           >
             <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
               <AlertTriangle className="h-4 w-4" />
