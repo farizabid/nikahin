@@ -3,11 +3,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowLeft,
   Building2,
   CalendarClock,
   Camera,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   ExternalLink,
   FileText,
@@ -17,6 +20,7 @@ import {
   Loader2,
   MapPin,
   Package,
+  PencilLine,
   Phone,
   Play,
   Plus,
@@ -454,6 +458,12 @@ export default function VendorPage() {
 
   // ST-07: Detail & Edit Survey Results Modal state
   const [detailVendorId, setDetailVendorId] = useState<string | null>(null);
+  const [detailMode, setDetailMode] = useState<"view" | "edit">("view");
+  const [detailSlideIdx, setDetailSlideIdx] = useState<number>(0);
+  const [isUploadingDetailMedia, setIsUploadingDetailMedia] = useState(false);
+  const [detailMediaFeedback, setDetailMediaFeedback] = useState<string | null>(
+    null,
+  );
   const [editName, setEditName] = useState("");
   const [editCategories, setEditCategories] = useState<string[]>([]);
   const [editCity, setEditCity] = useState("");
@@ -487,6 +497,7 @@ export default function VendorPage() {
 
   const draftFileInputRef = useRef<HTMLInputElement | null>(null);
   const galleryFileInputRef = useRef<HTMLInputElement | null>(null);
+  const detailFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const allMediaItems = useMemo(() => {
     const items: VendorSurveyMedia[] = [...draftMedia];
@@ -617,6 +628,17 @@ export default function VendorPage() {
     [detailVendorId, snapshot.vendors],
   );
 
+  const detailMediaList = useMemo(
+    () => detailVendor?.surveyMedia ?? [],
+    [detailVendor],
+  );
+
+  const safeDetailSlideIdx =
+    detailMediaList.length > 0
+      ? Math.min(detailSlideIdx, detailMediaList.length - 1)
+      : 0;
+  const activeDetailSlide = detailMediaList[safeDetailSlideIdx] ?? null;
+
   const selectedVendors = useMemo(
     () =>
       selectedCompareIds
@@ -652,14 +674,44 @@ export default function VendorPage() {
         setGalleryVendorId(null);
         setDetailVendorId(null);
         setConfirmDeleteVendor(false);
+        return;
+      }
+      if (
+        detailVendorId &&
+        detailMode === "view" &&
+        detailMediaList.length > 1
+      ) {
+        if (e.key === "ArrowLeft") {
+          e.preventDefault();
+          setDetailSlideIdx((prev) =>
+            prev <= 0 ? detailMediaList.length - 1 : prev - 1,
+          );
+        } else if (e.key === "ArrowRight") {
+          e.preventDefault();
+          setDetailSlideIdx((prev) =>
+            prev >= detailMediaList.length - 1 ? 0 : prev + 1,
+          );
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [showCompareModal, galleryVendorId, detailVendorId]);
+  }, [
+    showCompareModal,
+    galleryVendorId,
+    detailVendorId,
+    detailMode,
+    detailMediaList.length,
+  ]);
 
-  const openVendorDetail = (vendor: VendorSummary) => {
+  const openVendorDetail = (
+    vendor: VendorSummary,
+    initialMode: "view" | "edit" = "view",
+  ) => {
     setDetailVendorId(vendor.id);
+    setDetailMode(initialMode);
+    setDetailSlideIdx(0);
+    setDetailMediaFeedback(null);
     setEditName(vendor.name);
     setEditCategories(parseVendorCategories(vendor.category));
     setEditCity(vendor.city ?? "");
@@ -737,8 +789,9 @@ export default function VendorPage() {
       setDetailError(res.error ?? "Gagal memperbarui detail vendor.");
       return;
     }
-    setDetailVendorId(null);
+    setDetailMode("view");
     setConfirmDeleteVendor(false);
+    setDetailMediaFeedback(`Detail ${trimmedName} berhasil diperbarui.`);
     setFeedback(`Detail & hasil survey ${trimmedName} berhasil diperbarui.`);
   };
 
@@ -946,6 +999,70 @@ export default function VendorPage() {
       setActiveMediaId(nextList[0]?.id ?? null);
     }
     setGalleryFeedback("Media survey dihapus.");
+  };
+
+  const handleDetailFilesChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !detailVendor) return;
+
+    setIsUploadingDetailMedia(true);
+    setDetailMediaFeedback(null);
+    try {
+      const currentList = detailVendor.surveyMedia ?? [];
+      const { added, errors } = await processSelectedFiles(
+        files,
+        currentList.length,
+      );
+      if (added.length > 0) {
+        const nextList = [...currentList, ...added].slice(
+          0,
+          MAX_SURVEY_MEDIA_PER_VENDOR,
+        );
+        updateVendorMedia(detailVendor.id, nextList);
+        setDetailSlideIdx(
+          Math.min(currentList.length, Math.max(0, nextList.length - 1)),
+        );
+        setDetailMediaFeedback(
+          `${added.length} dokumentasi survey berhasil ditambahkan.`,
+        );
+      }
+      if (errors.length > 0) {
+        setDetailMediaFeedback(
+          errors[0] ?? "Beberapa file tidak dapat diunggah.",
+        );
+      }
+    } finally {
+      setIsUploadingDetailMedia(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteDetailMedia = (media: VendorSurveyMedia) => {
+    if (!detailVendor) return;
+    const currentList = detailVendor.surveyMedia ?? [];
+    const nextList = currentList.filter((item) => item.id !== media.id);
+    updateVendorMedia(detailVendor.id, nextList);
+
+    if (media.localMediaId) {
+      void deleteLocalMediaFile(media.localMediaId);
+    }
+    const existingUrl = mediaUrlsRef.current[media.id];
+    if (existingUrl && existingUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(existingUrl);
+    }
+    setMediaUrls((prev) => {
+      if (!(media.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[media.id];
+      return next;
+    });
+
+    setDetailSlideIdx((prev) =>
+      nextList.length === 0 ? 0 : Math.min(prev, nextList.length - 1),
+    );
+    setDetailMediaFeedback("Media survey dihapus.");
   };
 
   const openVendorGallery = (vendor: VendorSummary) => {
@@ -1756,8 +1873,9 @@ export default function VendorPage() {
             return (
               <article
                 key={vendor.id}
+                onClick={() => openVendorDetail(vendor, "view")}
                 className={cn(
-                  "spatial-surface flex flex-col overflow-hidden rounded-[28px] transition-all",
+                  "spatial-surface group flex cursor-pointer flex-col overflow-hidden rounded-[28px] transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-accent/45 hover:shadow-md",
                   isSelected &&
                     "ring-2 ring-brand-accent ring-offset-2 ring-offset-canvas",
                 )}
@@ -1807,7 +1925,10 @@ export default function VendorPage() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => openVendorGallery(vendor)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openVendorDetail(vendor, "view");
+                      }}
                       aria-label={`Putar video survey ${vendor.name}`}
                       className="absolute inset-0 flex items-center justify-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
                     >
@@ -1943,74 +2064,50 @@ export default function VendorPage() {
                   </div>
 
                   <div className="mt-5 space-y-2.5 border-t border-brand-primary/[0.08] pt-3.5">
-                    <div>
-                      <label
-                        htmlFor={`status-${vendor.id}`}
-                        className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                    <div
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex items-end gap-2"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <label
+                          htmlFor={`status-${vendor.id}`}
+                          className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted"
+                        >
+                          Status
+                        </label>
+                        <select
+                          id={`status-${vendor.id}`}
+                          value={vendor.status}
+                          onChange={(e) =>
+                            updateVendorStatus(
+                              vendor.id,
+                              e.target.value as VendorStatus,
+                            )
+                          }
+                          className="min-h-[44px] w-full rounded-xl border border-brand-primary/15 bg-brand-tint/60 px-3 py-2.5 text-xs font-semibold leading-normal text-brand-primary focus:border-brand-accent focus:bg-white focus:outline-none"
+                        >
+                          {VENDOR_STATUSES.map((st) => (
+                            <option key={st} value={st}>
+                              {STATUS_LABELS[st]}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openVendorDetail(vendor, "edit")}
+                        aria-label={`Edit ${vendor.name}`}
+                        title="Edit vendor"
+                        className="flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-brand-primary/15 bg-white text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-tint/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
                       >
-                        Tahap Survey
-                      </label>
-                      <select
-                        id={`status-${vendor.id}`}
-                        value={vendor.status}
-                        onChange={(e) =>
-                          updateVendorStatus(
-                            vendor.id,
-                            e.target.value as VendorStatus,
-                          )
-                        }
-                        className="min-h-[44px] w-full rounded-xl border border-brand-primary/15 bg-brand-tint/60 px-3 py-2.5 text-xs font-semibold leading-normal text-brand-primary focus:border-brand-accent focus:bg-white focus:outline-none"
-                      >
-                        {VENDOR_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {STATUS_LABELS[st]}
-                          </option>
-                        ))}
-                      </select>
+                        <PencilLine className="h-4 w-4" />
+                      </button>
                     </div>
-
-                    {/* ST-07: Detail & Edit Survey Results Trigger */}
-                    <button
-                      type="button"
-                      onClick={() => openVendorDetail(vendor)}
-                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-brand-primary/15 bg-white px-3 text-xs font-semibold text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-tint/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <ClipboardList className="h-4 w-4 text-brand-accent-dark" />
-                        <span>Detail / Survey</span>
-                      </span>
-                      <span className="text-[11px] font-semibold text-brand-accent-dark">
-                        Edit
-                      </span>
-                    </button>
-
-                    {/* Survey Media Gallery & Upload Trigger */}
-                    <button
-                      type="button"
-                      onClick={() => openVendorGallery(vendor)}
-                      className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-brand-border-accent bg-brand-accent-tint/55 px-3 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <Camera className="h-4 w-4 text-brand-accent-dark" />
-                        <span>
-                          Foto &amp; Video Survey ({mediaCounts.total})
-                        </span>
-                      </span>
-                      {mediaCounts.videos > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-brand-primary px-2 py-0.5 text-[10px] font-semibold text-white">
-                          <Play className="h-2.5 w-2.5 fill-current" />
-                          Putar
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-brand-accent-dark">
-                          Kelola
-                        </span>
-                      )}
-                    </button>
 
                     {/* ST-08 Checkbox Toggle for Comparison */}
                     <label
                       htmlFor={`compare-${vendor.id}`}
+                      onClick={(e) => e.stopPropagation()}
                       className={cn(
                         "flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors",
                         isSelected
@@ -2048,6 +2145,18 @@ export default function VendorPage() {
                       </span>
                       <GitCompareArrows className="h-3.5 w-3.5 text-brand-accent-dark" />
                     </label>
+
+                    <div className="flex items-center justify-between pt-0.5 text-[11px] font-medium text-ink-muted">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Camera className="h-3.5 w-3.5 text-brand-accent-dark" />
+                        {mediaCounts.total > 0
+                          ? formatSurveyMediaSummary(mediaList, " · ")
+                          : "Belum ada media"}
+                      </span>
+                      <span className="font-semibold text-brand-primary transition-transform group-hover:translate-x-0.5">
+                        Lihat Detail →
+                      </span>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -2080,35 +2189,454 @@ export default function VendorPage() {
               onClick={(e) => e.stopPropagation()}
               className="max-h-[92dvh] w-full max-w-3xl overflow-y-auto rounded-[28px] border border-brand-border-accent bg-white shadow-2xl"
             >
-              <div className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-brand-primary/10 bg-white/95 px-5 py-4 backdrop-blur-md sm:px-7">
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-accent-dark">
-                    Detail &amp; Hasil Survey Vendor
-                  </p>
-                  <h2
-                    id="vendor-detail-title"
-                    className="truncate font-serif text-2xl font-semibold text-brand-primary sm:text-3xl"
-                  >
-                    {detailVendor.name}
-                  </h2>
+              <div className="sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-brand-primary/10 bg-white/95 px-5 py-4 backdrop-blur-md sm:px-7">
+                <div className="flex min-w-0 items-center gap-3">
+                  {detailMode === "edit" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailMode("view");
+                        setDetailError(null);
+                      }}
+                      aria-label="Kembali ke tampilan detail"
+                      className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full border border-brand-primary/15 px-3.5 text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <ArrowLeft className="h-4 w-4" />
+                      <span className="hidden sm:inline">Kembali</span>
+                    </button>
+                  )}
+                  <div className="min-w-0">
+                    <p className="truncate text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-accent-dark">
+                      {detailMode === "edit"
+                        ? "Edit Detail & Hasil Survey"
+                        : detailVendor.category}
+                    </p>
+                    <h2
+                      id="vendor-detail-title"
+                      className="truncate font-serif text-xl font-semibold text-brand-primary sm:text-2xl"
+                    >
+                      {detailVendor.name}
+                    </h2>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDetailVendorId(null);
-                    setConfirmDeleteVendor(false);
-                  }}
-                  aria-label="Tutup modal detail vendor"
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
-                >
-                  <X className="h-5 w-5" />
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  {detailMode === "view" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDetailMode("edit");
+                        setDetailError(null);
+                      }}
+                      className="inline-flex h-11 items-center gap-1.5 rounded-full border border-brand-primary/15 bg-white px-4 text-xs font-semibold text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-tint/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                    >
+                      <PencilLine className="h-3.5 w-3.5" />
+                      <span>Edit</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailVendorId(null);
+                      setConfirmDeleteVendor(false);
+                    }}
+                    aria-label="Tutup modal detail vendor"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-tint text-brand-primary transition-colors hover:bg-brand-accent-tint focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
               </div>
 
-              <form
-                onSubmit={handleSaveVendorDetail}
-                className="space-y-5 p-5 sm:p-7"
-              >
+              {detailMode === "view" ? (
+                <div className="space-y-6 p-5 sm:p-7">
+                  <input
+                    ref={detailFileInputRef}
+                    type="file"
+                    multiple
+                    accept={SURVEY_MEDIA_ACCEPT}
+                    onChange={handleDetailFilesChange}
+                    className="sr-only"
+                  />
+
+                  {detailMediaFeedback && (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-brand-primary/10 bg-brand-tint/70 px-4 py-2 text-xs font-medium text-brand-primary">
+                      <span>{detailMediaFeedback}</span>
+                      <button
+                        type="button"
+                        onClick={() => setDetailMediaFeedback(null)}
+                        className="text-brand-accent-dark underline"
+                      >
+                        Tutup
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Minimalist Media Slider */}
+                  {detailMediaList.length > 0 || detailVendor.photoUrl ? (
+                    <div className="space-y-3">
+                      <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl bg-[#0F172A]">
+                        {activeDetailSlide ? (
+                          activeDetailSlide.kind === "video" ? (
+                            mediaUrls[activeDetailSlide.id] ||
+                            activeDetailSlide.url ? (
+                              <video
+                                key={activeDetailSlide.id}
+                                src={
+                                  mediaUrls[activeDetailSlide.id] ??
+                                  activeDetailSlide.url
+                                }
+                                controls
+                                playsInline
+                                className="h-full w-full object-contain"
+                              />
+                            ) : (
+                              <div className="flex h-full items-center justify-center text-xs text-white/70">
+                                Memuat video...
+                              </div>
+                            )
+                          ) : activeDetailSlide.kind === "pdf" ? (
+                            <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-white">
+                              <FileText className="h-10 w-10 text-white/80" />
+                              <p className="max-w-md truncate text-sm font-medium">
+                                {activeDetailSlide.name}
+                              </p>
+                              {(mediaUrls[activeDetailSlide.id] ??
+                                activeDetailSlide.url) && (
+                                <a
+                                  href={
+                                    mediaUrls[activeDetailSlide.id] ??
+                                    activeDetailSlide.url
+                                  }
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-white px-4 text-xs font-semibold text-brand-primary transition-opacity hover:opacity-90"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                  Buka PDF
+                                </a>
+                              )}
+                            </div>
+                          ) : mediaUrls[activeDetailSlide.id] ||
+                            activeDetailSlide.url ? (
+                            <img
+                              key={activeDetailSlide.id}
+                              src={
+                                mediaUrls[activeDetailSlide.id] ??
+                                activeDetailSlide.url
+                              }
+                              alt={activeDetailSlide.name}
+                              className="h-full w-full object-contain"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center text-xs text-white/70">
+                              Memuat foto...
+                            </div>
+                          )
+                        ) : (
+                          <img
+                            src={detailVendor.photoUrl}
+                            alt={detailVendor.name}
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+
+                        {/* Slide Navigation Arrows */}
+                        {detailMediaList.length > 1 && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetailSlideIdx((prev) =>
+                                  prev <= 0
+                                    ? detailMediaList.length - 1
+                                    : prev - 1,
+                                )
+                              }
+                              aria-label="Media sebelumnya"
+                              className="absolute left-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >
+                              <ChevronLeft className="h-5 w-5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDetailSlideIdx((prev) =>
+                                  prev >= detailMediaList.length - 1
+                                    ? 0
+                                    : prev + 1,
+                                )
+                              }
+                              aria-label="Media berikutnya"
+                              className="absolute right-3 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                            >
+                              <ChevronRight className="h-5 w-5" />
+                            </button>
+                            <span className="absolute bottom-3 left-3 rounded-full bg-black/60 px-3 py-1 text-[11px] font-semibold text-white tabular-nums backdrop-blur-sm">
+                              {safeDetailSlideIdx + 1} /{" "}
+                              {detailMediaList.length}
+                            </span>
+                          </>
+                        )}
+
+                        {/* Subtle Top-Right Media Actions */}
+                        <div className="absolute right-3 top-3 flex items-center gap-1.5">
+                          {detailMediaList.length <
+                            MAX_SURVEY_MEDIA_PER_VENDOR && (
+                            <button
+                              type="button"
+                              disabled={isUploadingDetailMedia}
+                              onClick={() =>
+                                detailFileInputRef.current?.click()
+                              }
+                              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-black/60 px-3.5 text-xs font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/80 disabled:opacity-60"
+                            >
+                              {isUploadingDetailMedia ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Plus className="h-3.5 w-3.5" />
+                              )}
+                              <span>Media</span>
+                            </button>
+                          )}
+                          {activeDetailSlide && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleDeleteDetailMedia(activeDetailSlide)
+                              }
+                              aria-label="Hapus media ini"
+                              className="flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-colors hover:bg-rose-600"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Clickable Thumbnail Strip */}
+                      {detailMediaList.length > 1 && (
+                        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                          {detailMediaList.map((item, idx) => {
+                            const thumbUrl = mediaUrls[item.id] ?? item.url;
+                            const isActive = idx === safeDetailSlideIdx;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => setDetailSlideIdx(idx)}
+                                aria-label={`Lihat media ${idx + 1}: ${item.name}`}
+                                className={cn(
+                                  "relative h-14 w-20 shrink-0 overflow-hidden rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent",
+                                  isActive
+                                    ? "border-brand-primary ring-2 ring-brand-primary/25"
+                                    : "border-brand-primary/15 opacity-65 hover:opacity-100",
+                                )}
+                              >
+                                {item.kind === "image" && thumbUrl ? (
+                                  <img
+                                    src={thumbUrl}
+                                    alt={item.name}
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : item.kind === "video" ? (
+                                  <div className="flex h-full w-full items-center justify-center bg-[#0F172A] text-white">
+                                    <Play className="h-4 w-4 fill-current" />
+                                  </div>
+                                ) : (
+                                  <div className="flex h-full w-full items-center justify-center bg-brand-tint text-brand-primary">
+                                    <FileText className="h-4 w-4" />
+                                  </div>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-brand-primary/12 bg-brand-tint/40 px-4 py-3">
+                      <span className="inline-flex items-center gap-2 text-xs font-medium text-ink-secondary">
+                        <Camera className="h-4 w-4 text-brand-accent-dark" />
+                        Belum ada foto atau video survey
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isUploadingDetailMedia}
+                        onClick={() => detailFileInputRef.current?.click()}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-brand-primary/15 bg-white px-4 text-xs font-semibold text-brand-primary transition-colors hover:border-brand-accent hover:bg-brand-tint/60 disabled:opacity-60"
+                      >
+                        {isUploadingDetailMedia ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Upload className="h-3.5 w-3.5" />
+                        )}
+                        <span>Unggah Media</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Key Facts & Price / Budget Summary */}
+                  <div className="flex flex-col justify-between gap-4 border-b border-brand-primary/10 pb-5 sm:flex-row sm:items-end">
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="inline-flex items-center rounded-full bg-brand-tint px-3 py-1 text-xs font-semibold text-brand-primary">
+                          {STATUS_LABELS[detailVendor.status]}
+                        </span>
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-brand-primary tabular-nums">
+                          <Star className="h-3.5 w-3.5 fill-brand-accent text-brand-accent" />
+                          {detailVendor.rating.toFixed(1)}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-secondary">
+                        <span className="inline-flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-brand-accent-dark" />
+                          {detailVendor.city || "Lokasi menyusul"}
+                        </span>
+                        {detailVendor.packageName && (
+                          <span className="inline-flex items-center gap-1.5 font-medium text-brand-primary">
+                            <Package className="h-3.5 w-3.5 text-brand-accent-dark" />
+                            {detailVendor.packageName}
+                          </span>
+                        )}
+                        {detailVendor.contact && (
+                          <span className="inline-flex items-center gap-1.5">
+                            <Phone className="h-3.5 w-3.5 text-brand-accent-dark" />
+                            {detailVendor.contact}
+                          </span>
+                        )}
+                        {detailVendor.surveyScheduledAt && (
+                          <span className="inline-flex items-center gap-1.5 text-brand-accent-dark">
+                            <CalendarClock className="h-3.5 w-3.5" />
+                            {formatSurveyDateTime(
+                              detailVendor.surveyScheduledAt,
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="sm:text-right">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+                        Estimasi Harga
+                      </p>
+                      <p className="font-serif text-2xl font-bold text-brand-primary tabular-nums sm:text-3xl">
+                        {formatIDR(detailVendor.quotedPrice)}
+                      </p>
+                      {(() => {
+                        const budgetInfo = summarizeCategoriesBudget(
+                          parseVendorCategories(detailVendor.category),
+                          detailVendor.quotedPrice,
+                          snapshot.budgetCategories,
+                        );
+                        if (
+                          !budgetInfo.hasCategories ||
+                          budgetInfo.totalAllocated <= 0
+                        ) {
+                          return null;
+                        }
+                        const isOver =
+                          detailVendor.quotedPrice > budgetInfo.totalAllocated;
+                        return (
+                          <p
+                            className={cn(
+                              "mt-1 text-xs font-semibold tabular-nums",
+                              isOver ? "text-[#BE123C]" : "text-[#0B6E64]",
+                            )}
+                          >
+                            Budget {formatCompactIDR(budgetInfo.totalAllocated)}{" "}
+                            ·{" "}
+                            {isOver
+                              ? `Melebihi +${formatCompactIDR(Math.abs(budgetInfo.diff))}`
+                              : `Masuk budget (sisa ${formatCompactIDR(budgetInfo.diff)})`}
+                          </p>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Full Pros & Cons — Clean 2-Column Split */}
+                  <div className="grid grid-cols-1 gap-6 border-b border-brand-primary/10 pb-5 sm:grid-cols-2">
+                    <div>
+                      <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">
+                        <ThumbsUp className="h-3.5 w-3.5" />
+                        Poin Plus ({detailVendor.pros?.length ?? 0})
+                      </h3>
+                      {detailVendor.pros && detailVendor.pros.length > 0 ? (
+                        <ul className="space-y-2 text-sm leading-relaxed text-ink-primary">
+                          {detailVendor.pros.map((item, idx) => (
+                            <li
+                              key={`${item}-${idx}`}
+                              className="flex items-start gap-2"
+                            >
+                              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-ink-muted">
+                          Belum ada poin plus.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="sm:border-l sm:border-brand-primary/10 sm:pl-6">
+                      <h3 className="mb-2.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-rose-700">
+                        <ThumbsDown className="h-3.5 w-3.5" />
+                        Poin Minus ({detailVendor.cons?.length ?? 0})
+                      </h3>
+                      {detailVendor.cons && detailVendor.cons.length > 0 ? (
+                        <ul className="space-y-2 text-sm leading-relaxed text-ink-primary">
+                          {detailVendor.cons.map((item, idx) => (
+                            <li
+                              key={`${item}-${idx}`}
+                              className="flex items-start gap-2"
+                            >
+                              <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-600" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-xs text-ink-muted">
+                          Belum ada poin minus.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Survey Notes */}
+                  <div>
+                    <div className="mb-1.5 flex items-center justify-between">
+                      <h3 className="text-xs font-semibold uppercase tracking-[0.14em] text-ink-muted">
+                        Catatan Survey
+                      </h3>
+                      {!detailVendor.notes && (
+                        <button
+                          type="button"
+                          onClick={() => setDetailMode("edit")}
+                          className="text-xs font-semibold text-brand-accent-dark hover:underline"
+                        >
+                          + Tambah catatan
+                        </button>
+                      )}
+                    </div>
+                    {detailVendor.notes ? (
+                      <p className="whitespace-pre-line text-sm leading-relaxed text-ink-secondary">
+                        {detailVendor.notes}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-ink-muted">
+                        Belum ada catatan tambahan.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <form
+                  onSubmit={handleSaveVendorDetail}
+                  className="space-y-5 p-5 sm:p-7"
+                >
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
                     <label
@@ -2530,6 +3058,7 @@ export default function VendorPage() {
                   </div>
                 </div>
               </form>
+              )}
             </motion.div>
           </motion.div>
         )}

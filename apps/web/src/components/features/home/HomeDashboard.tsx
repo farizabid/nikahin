@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { getCountdownParts } from "@repo/domain";
 import { useGuestWorkspace } from "@/lib/guest-store";
+import {
+  getLocalMediaUrl,
+  tryPresignedR2DownloadUrl,
+} from "@/lib/media-store";
 import { THEME_PRESETS, getThemeMeta } from "@/lib/themes";
 import { cn, formatCompactIDR, formatIDR, formatIndoDate } from "@/lib/utils";
 import { TwinRingHalo } from "./TwinRingHalo";
@@ -111,15 +115,95 @@ function WeddingCountdown({ targetDateIso }: { targetDateIso: string | null }) {
 }
 
 export function HomeDashboard() {
-  const { snapshot, savingsSummary, budgetSummary, setThemePreset } =
-    useGuestWorkspace();
+  const {
+    snapshot,
+    mode,
+    weddingId,
+    savingsSummary,
+    budgetSummary,
+    setThemePreset,
+  } = useGuestWorkspace();
 
   const targetDateIso = snapshot.profile.isDateUnsure
     ? null
     : snapshot.profile.targetDate;
   const activeTheme = getThemeMeta(snapshot.concept.themePreset);
 
-  const featuredVendors = snapshot.vendors.slice(0, 2);
+  const featuredVendors = useMemo(
+    () => snapshot.vendors.slice(0, 2),
+    [snapshot.vendors],
+  );
+
+  // Hydrate cover photo/video URLs for featured vendors from IndexedDB or presigned storage
+  const [vendorCoverUrls, setVendorCoverUrls] = useState<
+    Record<string, string>
+  >({});
+  const coverUrlsRef = useRef<Record<string, string>>({});
+  coverUrlsRef.current = vendorCoverUrls;
+  const inflightCoversRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+
+    for (const vendor of featuredVendors) {
+      if (vendor.photoUrl) continue;
+      const mediaList = vendor.surveyMedia ?? [];
+      const coverItem =
+        mediaList.find((m) => m.kind === "image") ??
+        mediaList.find((m) => m.kind === "video");
+      if (!coverItem) continue;
+      if (
+        coverUrlsRef.current[coverItem.id] ||
+        inflightCoversRef.current.has(coverItem.id)
+      ) {
+        continue;
+      }
+
+      inflightCoversRef.current.add(coverItem.id);
+      void (async () => {
+        try {
+          let resolvedUrl: string | null = coverItem.url ?? null;
+          if (!resolvedUrl && coverItem.localMediaId) {
+            resolvedUrl = await getLocalMediaUrl(coverItem.localMediaId);
+          }
+          if (
+            !resolvedUrl &&
+            coverItem.storageKey &&
+            mode === "authenticated" &&
+            weddingId
+          ) {
+            resolvedUrl = await tryPresignedR2DownloadUrl(
+              weddingId,
+              coverItem.storageKey,
+            );
+          }
+          if (!cancelled && resolvedUrl) {
+            setVendorCoverUrls((prev) =>
+              prev[coverItem.id] === resolvedUrl
+                ? prev
+                : { ...prev, [coverItem.id]: resolvedUrl },
+            );
+          }
+        } finally {
+          inflightCoversRef.current.delete(coverItem.id);
+        }
+      })();
+    }
+
+    return () => {
+      cancelled = true;
+    };
+  }, [featuredVendors, mode, weddingId]);
+
+  useEffect(() => {
+    return () => {
+      for (const url of Object.values(coverUrlsRef.current)) {
+        if (url.startsWith("blob:")) {
+          URL.revokeObjectURL(url);
+        }
+      }
+    };
+  }, []);
   const actualCashBalance = savingsSummary.totalSaved - budgetSummary.totalSpent;
   const fundingGap = budgetSummary.totalAllocated - savingsSummary.totalSaved;
   const isCashNegative = actualCashBalance < 0;
@@ -461,18 +545,40 @@ export function HomeDashboard() {
               </Link>
             ) : (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              {featuredVendors.map((vendor) => (
+              {featuredVendors.map((vendor) => {
+                const mediaList = vendor.surveyMedia ?? [];
+                const firstPhoto = mediaList.find((m) => m.kind === "image");
+                const firstVideo = mediaList.find((m) => m.kind === "video");
+                const resolvedPhoto =
+                  vendor.photoUrl ||
+                  (firstPhoto
+                    ? (vendorCoverUrls[firstPhoto.id] ?? firstPhoto.url)
+                    : undefined);
+                const resolvedVideo =
+                  !resolvedPhoto && firstVideo
+                    ? (vendorCoverUrls[firstVideo.id] ?? firstVideo.url)
+                    : undefined;
+
+                return (
                 <Link
                   key={vendor.id}
                   href="/vendor"
                   className="group relative aspect-[16/10] overflow-hidden rounded-[24px] bg-gradient-to-br from-brand-primary to-brand-primary-soft shadow-spatial-soft"
                 >
-                  {vendor.photoUrl ? (
+                  {resolvedPhoto ? (
                     <img
-                      src={vendor.photoUrl}
+                      src={resolvedPhoto}
                       alt={`${vendor.name} — ${vendor.category}`}
                       loading="lazy"
                       decoding="async"
+                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                  ) : resolvedVideo ? (
+                    <video
+                      src={resolvedVideo}
+                      muted
+                      playsInline
+                      preload="metadata"
                       className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                     />
                   ) : (
@@ -516,7 +622,8 @@ export function HomeDashboard() {
                     </p>
                   </div>
                 </Link>
-              ))}
+                );
+              })}
             </div>
             )}
           </section>
