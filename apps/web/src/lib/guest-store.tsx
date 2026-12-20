@@ -63,13 +63,19 @@ import {
   updateRemoteWeddingProfile,
   type ExtendedConceptState,
   type RemoteAiMessage,
+  type RemoteInvitationGuest,
   type RemoteWedding,
   type WorkspaceSnapshot,
 } from "./api-client";
 import { THEME_STORAGE_KEY, isValidThemePreset } from "./themes";
 import { createLocalId, todayIsoDate } from "./utils";
 
-export type { ExtendedConceptState, RemoteAiMessage, WorkspaceSnapshot };
+export type {
+  ExtendedConceptState,
+  RemoteAiMessage,
+  RemoteInvitationGuest,
+  WorkspaceSnapshot,
+};
 
 const GUEST_STORAGE_KEY = "nikahin:guest:v2";
 
@@ -497,6 +503,7 @@ export interface GuestWorkspaceContextValue {
   syncError: string | null;
   clearSyncError: () => void;
   remoteAiMessages: RemoteAiMessage[];
+  remoteInvitations: RemoteInvitationGuest[];
   savingsSummary: SavingsSummary;
   budgetSummary: BudgetSummary;
   activeMilestone: MilestoneThreshold | null;
@@ -616,6 +623,9 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
   const [remoteAiMessages, setRemoteAiMessages] = useState<RemoteAiMessage[]>(
     [],
   );
+  const [remoteInvitations, setRemoteInvitations] = useState<
+    RemoteInvitationGuest[]
+  >([]);
   const [activeMilestone, setActiveMilestone] =
     useState<MilestoneThreshold | null>(null);
 
@@ -748,6 +758,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
           setWeddingId(meRes.wedding.id);
           setMemberCount(Math.max(1, meRes.wedding.memberCount ?? 1));
           setRemoteAiMessages(meRes.wedding.aiMessages ?? []);
+          setRemoteInvitations(meRes.wedding.invitations ?? []);
           setMode("authenticated");
 
           if (typeof document !== "undefined") {
@@ -1961,6 +1972,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       syncError,
       clearSyncError,
       remoteAiMessages,
+      remoteInvitations,
       savingsSummary,
       budgetSummary,
       activeMilestone,
@@ -1999,6 +2011,7 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
       syncError,
       clearSyncError,
       remoteAiMessages,
+      remoteInvitations,
       savingsSummary,
       budgetSummary,
       activeMilestone,

@@ -19,6 +19,7 @@ import {
   vendorSurveys,
   vendors,
   weddingConcepts,
+  weddingInvitations,
   weddingInvites,
   weddingMembers,
   weddings,
@@ -108,6 +109,36 @@ const GuestChatBodySchema = z.object({
     .max(12)
     .optional(),
 });
+
+const CreateInvitationItemSchema = z.object({
+  name: z.string().trim().min(1, "Nama tamu wajib diisi").max(120),
+  phone: z.string().trim().max(32).optional().default(""),
+  tag: z.enum(["teman", "keluarga", "tetangga", "vip"]).optional().default("teman"),
+  side: z.enum(["partner_a", "partner_b", "joint"]).optional().default("joint"),
+  pax: z.number().int().min(1).max(50).optional().default(1),
+  note: z.string().trim().max(200).optional().default(""),
+});
+
+const CreateInvitationsBodySchema = z.union([
+  CreateInvitationItemSchema,
+  z.object({
+    items: z.array(CreateInvitationItemSchema).min(1).max(300),
+  }),
+]);
+
+const UpdateInvitationBodySchema = z
+  .object({
+    name: z.string().trim().min(1).max(120).optional(),
+    phone: z.string().trim().max(32).optional(),
+    tag: z.enum(["teman", "keluarga", "tetangga", "vip"]).optional(),
+    side: z.enum(["partner_a", "partner_b", "joint"]).optional(),
+    pax: z.number().int().min(1).max(50).optional(),
+    sent: z.boolean().optional(),
+    note: z.string().trim().max(200).optional(),
+  })
+  .refine((data) => Object.keys(data).length > 0, {
+    message: "Minimal satu field harus diubah",
+  });
 
 const CreateWeddingBodySchema = z.object({
   partnerAName: z.string().trim().min(1).max(120),
@@ -470,6 +501,7 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
     [memberCountRow],
     aiMessageRows,
     aiDraftRows,
+    invitationRows,
   ] = await Promise.all([
     db.select().from(weddings).where(eq(weddings.id, weddingId)).limit(1),
     db
@@ -521,6 +553,12 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
       .select()
       .from(aiActionDrafts)
       .where(eq(aiActionDrafts.weddingId, weddingId)),
+    db
+      .select()
+      .from(weddingInvitations)
+      .where(eq(weddingInvitations.weddingId, weddingId))
+      .orderBy(desc(weddingInvitations.createdAt))
+      .catch(() => []),
   ]);
 
   if (!wedding) {
@@ -587,6 +625,7 @@ apiApp.get("/weddings/me", requireAuth, async (c) => {
         referenceLinks: [],
       },
       aiMessages,
+      invitations: invitationRows,
       memberCount: Number(memberCountRow?.total ?? 1),
     },
   });
@@ -1628,6 +1667,108 @@ weddingRoutes.patch("/concept", async (c) => {
     .returning();
 
   return c.json({ concept });
+});
+
+// 12b. Wedding Invitations (synced couple guest list, single + bulk insert)
+weddingRoutes.post("/invitations", async (c) => {
+  const parsed = await parseJsonBody(c, CreateInvitationsBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const items = "items" in parsed.data ? parsed.data.items : [parsed.data];
+
+  const inserted = await db
+    .insert(weddingInvitations)
+    .values(
+      items.map((item) => ({
+        weddingId,
+        name: item.name,
+        phone: item.phone,
+        tag: item.tag,
+        side: item.side,
+        pax: item.pax,
+        note: item.note,
+      })),
+    )
+    .returning();
+
+  return c.json(
+    {
+      invitation: inserted[0] ?? null,
+      invitations: inserted,
+    },
+    201,
+  );
+});
+
+weddingRoutes.patch("/invitations/:invId", async (c) => {
+  const invId = c.req.param("invId");
+  if (!invId || !isValidUuid(invId)) {
+    return c.json({ error: "invId tidak valid" }, 400);
+  }
+
+  const parsed = await parseJsonBody(c, UpdateInvitationBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+  const data = parsed.data;
+
+  const updateSet: Record<string, unknown> = {};
+  if (data.name !== undefined) updateSet.name = data.name;
+  if (data.phone !== undefined) updateSet.phone = data.phone;
+  if (data.tag !== undefined) updateSet.tag = data.tag;
+  if (data.side !== undefined) updateSet.side = data.side;
+  if (data.pax !== undefined) updateSet.pax = data.pax;
+  if (data.note !== undefined) updateSet.note = data.note;
+  if (data.sent !== undefined) {
+    updateSet.sent = data.sent;
+    updateSet.sentAt = data.sent ? new Date() : null;
+  }
+
+  const [updated] = await db
+    .update(weddingInvitations)
+    .set(updateSet)
+    .where(
+      and(
+        eq(weddingInvitations.id, invId),
+        eq(weddingInvitations.weddingId, weddingId),
+      ),
+    )
+    .returning();
+
+  if (!updated) {
+    return c.json({ error: "Tamu undangan tidak ditemukan" }, 404);
+  }
+
+  return c.json({ invitation: updated });
+});
+
+weddingRoutes.delete("/invitations/:invId", async (c) => {
+  const invId = c.req.param("invId");
+  if (!invId || !isValidUuid(invId)) {
+    return c.json({ error: "invId tidak valid" }, 400);
+  }
+
+  const weddingId = c.get("weddingId");
+  const db = getDb();
+
+  const deleted = await db
+    .delete(weddingInvitations)
+    .where(
+      and(
+        eq(weddingInvitations.id, invId),
+        eq(weddingInvitations.weddingId, weddingId),
+      ),
+    )
+    .returning({ id: weddingInvitations.id });
+
+  if (deleted.length === 0) {
+    return c.json({ error: "Tamu undangan tidak ditemukan" }, 404);
+  }
+
+  return c.json({ ok: true });
 });
 
 // 13. Private R2 Uploads (presign PUT & GET)

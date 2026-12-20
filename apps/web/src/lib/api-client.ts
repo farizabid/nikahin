@@ -78,6 +78,21 @@ export interface RemoteAiMessage {
   draft: (ServerAiDraft & { status: "pending" | "confirmed" | "cancelled" }) | null;
 }
 
+export type InvitationTag = "teman" | "keluarga" | "tetangga" | "vip";
+export type InvitationSide = "partner_a" | "partner_b" | "joint";
+
+export interface RemoteInvitationGuest {
+  id: string;
+  name: string;
+  phone: string;
+  tag: InvitationTag;
+  side: InvitationSide;
+  pax: number;
+  sent: boolean;
+  sentAt: string | null;
+  note: string;
+}
+
 export interface RemoteWedding {
   id: string;
   profile: OnboardingProfile;
@@ -88,6 +103,7 @@ export interface RemoteWedding {
   vendors: RemoteVendor[];
   concept: RemoteConcept;
   aiMessages?: RemoteAiMessage[];
+  invitations?: RemoteInvitationGuest[];
   memberCount: number;
 }
 
@@ -538,6 +554,61 @@ export async function updateRemoteConcept(
       method: "PATCH",
       body: JSON.stringify(payload),
     },
+  );
+}
+
+export async function createRemoteInvitations(
+  weddingId: string,
+  items: Array<{
+    name: string;
+    phone?: string;
+    tag?: InvitationTag;
+    side?: InvitationSide;
+    pax?: number;
+    note?: string;
+  }>,
+): Promise<{
+  invitation: RemoteInvitationGuest | null;
+  invitations: RemoteInvitationGuest[];
+}> {
+  return requestJson(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/invitations`,
+    {
+      method: "POST",
+      body: JSON.stringify(items.length === 1 ? items[0] : { items }),
+    },
+  );
+}
+
+export async function updateRemoteInvitation(
+  weddingId: string,
+  invId: string,
+  input: Partial<{
+    name: string;
+    phone: string;
+    tag: InvitationTag;
+    side: InvitationSide;
+    pax: number;
+    sent: boolean;
+    note: string;
+  }>,
+): Promise<{ invitation: RemoteInvitationGuest }> {
+  return requestJson(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/invitations/${encodeURIComponent(invId)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export async function deleteRemoteInvitation(
+  weddingId: string,
+  invId: string,
+): Promise<unknown> {
+  return requestJson(
+    `/api/v1/weddings/${encodeURIComponent(weddingId)}/invitations/${encodeURIComponent(invId)}`,
+    { method: "DELETE" },
   );
 }
 

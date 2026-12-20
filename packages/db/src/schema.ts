@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   date,
   index,
@@ -298,5 +299,29 @@ export const aiActionDrafts = pgTable(
   (table) => [
     index("ai_action_drafts_wedding_status_idx").on(table.weddingId, table.status),
     index("ai_action_drafts_message_id_idx").on(table.messageId),
+  ],
+);
+
+// 10. wedding_invitations (synced couple guest list for WhatsApp invitations)
+export const weddingInvitations = pgTable(
+  "wedding_invitations",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    weddingId: uuid("wedding_id")
+      .notNull()
+      .references(() => weddings.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 120 }).notNull(),
+    phone: varchar("phone", { length: 32 }).notNull().default(""),
+    tag: varchar("tag", { length: 24 }).notNull().default("teman"),
+    side: varchar("side", { length: 24 }).notNull().default("joint"),
+    pax: smallint("pax").notNull().default(1),
+    sent: boolean("sent").notNull().default(false),
+    sentAt: timestamp("sent_at", { withTimezone: true }),
+    note: varchar("note", { length: 200 }).notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("wedding_invitations_wedding_id_idx").on(table.weddingId),
+    check("wedding_invitations_pax_positive", sql`${table.pax} >= 1 AND ${table.pax} <= 50`),
   ],
 );

@@ -24,27 +24,25 @@ import {
   Search,
   Send,
   Trash2,
+  Upload,
   Users,
   X,
 } from "lucide-react";
 import { useGuestWorkspace } from "@/lib/guest-store";
+import {
+  createRemoteInvitations,
+  deleteRemoteInvitation,
+  updateRemoteInvitation,
+  type InvitationSide,
+  type InvitationTag,
+  type RemoteInvitationGuest,
+} from "@/lib/api-client";
 import { cn, createLocalId, formatIndoDate } from "@/lib/utils";
 
-type GuestTag = "teman" | "keluarga" | "tetangga" | "vip";
-type GuestSide = "partner_a" | "partner_b" | "joint";
+type GuestTag = InvitationTag;
+type GuestSide = InvitationSide;
 type SentFilter = "all" | "unsent" | "sent";
-
-interface WeddingInvitationGuest {
-  id: string;
-  name: string;
-  phone: string;
-  tag: GuestTag;
-  side: GuestSide;
-  pax: number;
-  sent: boolean;
-  sentAt: string | null;
-  note: string;
-}
+type WeddingInvitationGuest = RemoteInvitationGuest;
 
 interface InvitationStoreData {
   guests: WeddingInvitationGuest[];
@@ -123,9 +121,110 @@ function getStorageKey(weddingId: string | null): string {
   return `nikahin:invitations:${weddingId ?? "guest"}:v1`;
 }
 
+function titleCaseIndonesian(raw: string): string {
+  return raw
+    .trim()
+    .split(/\s+/)
+    .map((word) => {
+      if (!word) return "";
+      if (word.toUpperCase() === "RT" || word.toUpperCase() === "RW" || word.toUpperCase() === "VIP") {
+        return word.toUpperCase();
+      }
+      return word.charAt(0).toUpperCase() + word.slice(1);
+    })
+    .join(" ");
+}
+
+function parseBulkGuestsText(
+  rawText: string,
+  partnerAName: string,
+  partnerBName: string,
+): Array<Omit<WeddingInvitationGuest, "id" | "sent" | "sentAt">> {
+  const lines = rawText.split(/\r?\n/);
+  const results: Array<Omit<WeddingInvitationGuest, "id" | "sent" | "sentAt">> = [];
+
+  const aTokens = partnerAName
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && w !== "pasangan");
+  const bTokens = partnerBName
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && w !== "pasangan");
+
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    const rawCols = line.includes("\t")
+      ? line.split("\t").map((c) => c.trim())
+      : line.split(",").map((c) => c.trim());
+
+    // Remove leading index column if empty or pure row number (e.g. "1" or "")
+    const cols = [...rawCols];
+    if (cols.length >= 3 && (cols[0] === "" || /^\d+$/.test(cols[0] ?? ""))) {
+      cols.shift();
+    }
+
+    const rawName = (cols[0] ?? "").trim();
+    if (!rawName || /^nama$/i.test(rawName)) continue;
+
+    let pax = 1;
+    let phone = "";
+    let label = "";
+
+    for (let i = 1; i < cols.length; i++) {
+      const col = (cols[i] ?? "").trim();
+      if (!col) continue;
+      if (/^\d{1,2}$/.test(col)) {
+        pax = Math.max(1, Math.min(20, Number.parseInt(col, 10)));
+      } else if (/^(\+?62|08)\d[\d\s-]{6,}$/.test(col)) {
+        phone = col;
+      } else {
+        label = label ? `${label} ${col}` : col;
+      }
+    }
+
+    const lowerLabel = label.toLowerCase();
+    let tag: GuestTag = "teman";
+    if (lowerLabel.includes("vip")) tag = "vip";
+    else if (lowerLabel.includes("keluarga")) tag = "keluarga";
+    else if (lowerLabel.includes("tetangga")) tag = "tetangga";
+
+    let side: GuestSide = "joint";
+    const matchesA =
+      aTokens.some((tok) => lowerLabel.includes(tok)) ||
+      (lowerLabel.includes("faris") || lowerLabel.includes("fariz"));
+    const matchesB =
+      bTokens.some((tok) => lowerLabel.includes(tok)) ||
+      lowerLabel.includes("sarah");
+
+    if (matchesA && !matchesB) {
+      side = "partner_a";
+    } else if (matchesB && !matchesA) {
+      side = "partner_b";
+    }
+
+    results.push({
+      name: titleCaseIndonesian(rawName).slice(0, 120),
+      phone,
+      tag,
+      side,
+      pax,
+      note: "",
+    });
+  }
+
+  return results;
+}
+
 export default function UndanganPage() {
-  const { snapshot, weddingId, budgetSummary, updateConcept } =
-    useGuestWorkspace();
+  const {
+    snapshot,
+    mode,
+    weddingId,
+    remoteInvitations,
+    budgetSummary,
+    updateConcept,
+  } = useGuestWorkspace();
 
   const partnerAName = snapshot.profile.partnerAName?.trim() || "Pasangan A";
   const partnerBName = snapshot.profile.partnerBName?.trim() || "Pasangan B";
@@ -148,6 +247,8 @@ export default function UndanganPage() {
 
   // UI Controls
   const [templateOpen, setTemplateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importRaw, setImportRaw] = useState("");
   const [batchQueueIds, setBatchQueueIds] = useState<string[] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -165,18 +266,17 @@ export default function UndanganPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   const storageKey = getStorageKey(weddingId);
+  const isAuthenticated = mode === "authenticated" && Boolean(weddingId);
 
-  // Hydrate from localStorage scoped by workspace
+  // Hydrate: Postgres when authenticated (synced between both partners!), localStorage in Guest Mode
   useEffect(() => {
     if (typeof window === "undefined") return;
     try {
       const raw = window.localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<InvitationStoreData>;
-        if (Array.isArray(parsed.guests)) {
+        if (!isAuthenticated && Array.isArray(parsed.guests)) {
           setGuests(parsed.guests);
-        } else {
-          setGuests([]);
         }
         if (typeof parsed.template === "string" && parsed.template.trim()) {
           setTemplate(parsed.template);
@@ -189,22 +289,29 @@ export default function UndanganPage() {
           setInvitationUrl("");
         }
       } else {
-        setGuests([]);
+        if (!isAuthenticated) setGuests([]);
         setTemplate(DEFAULT_TEMPLATE);
         setInvitationUrl("");
       }
     } catch {
-      setGuests([]);
+      if (!isAuthenticated) setGuests([]);
     }
     setLoadedKey(storageKey);
-  }, [storageKey]);
+  }, [storageKey, isAuthenticated]);
 
-  // Persist to localStorage
+  // Sync guest list from Postgres whenever authenticated workspace loads/refreshes
+  useEffect(() => {
+    if (isAuthenticated) {
+      setGuests(remoteInvitations);
+    }
+  }, [isAuthenticated, remoteInvitations]);
+
+  // Persist template & (in Guest Mode) guests to localStorage
   useEffect(() => {
     if (typeof window === "undefined" || loadedKey !== storageKey) return;
     try {
       const payload: InvitationStoreData = {
-        guests,
+        guests: isAuthenticated ? [] : guests,
         template,
         invitationUrl,
       };
@@ -212,7 +319,7 @@ export default function UndanganPage() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [guests, template, invitationUrl, storageKey, loadedKey]);
+  }, [guests, template, invitationUrl, storageKey, loadedKey, isAuthenticated]);
 
   // Auto-dismiss feedback
   useEffect(() => {
@@ -340,6 +447,48 @@ export default function UndanganPage() {
     );
   };
 
+  const parsedImportPreview = useMemo(
+    () => parseBulkGuestsText(importRaw, partnerAName, partnerBName),
+    [importRaw, partnerAName, partnerBName],
+  );
+
+  const handleBulkImport = () => {
+    if (parsedImportPreview.length === 0) return;
+    const optimisticGuests: WeddingInvitationGuest[] = parsedImportPreview.map(
+      (item) => ({
+        ...item,
+        id: createLocalId("inv"),
+        sent: false,
+        sentAt: null,
+      }),
+    );
+    const localIds = new Set(optimisticGuests.map((g) => g.id));
+    setGuests((prev) => [...optimisticGuests, ...prev]);
+    setImportRaw("");
+    setImportOpen(false);
+    const totalPaxAdded = optimisticGuests.reduce((sum, g) => sum + g.pax, 0);
+    setFeedback(
+      `${optimisticGuests.length} tamu (${totalPaxAdded} pax) berhasil diimpor${isAuthenticated ? " & disinkronkan ke pasangan!" : "!"}`,
+    );
+
+    if (isAuthenticated && weddingId) {
+      void createRemoteInvitations(weddingId, parsedImportPreview)
+        .then((res) => {
+          if (res.invitations.length > 0) {
+            setGuests((prev) => [
+              ...res.invitations,
+              ...prev.filter((g) => !localIds.has(g.id)),
+            ]);
+          }
+        })
+        .catch(() => {
+          setFeedback(
+            "Gagal menyinkronkan import tamu ke server. Pastikan database sudah diperbarui.",
+          );
+        });
+    }
+  };
+
   const openAddDrawer = () => {
     setEditingId(null);
     setFormName("");
@@ -390,10 +539,21 @@ export default function UndanganPage() {
             : g,
         ),
       );
+      if (isAuthenticated && weddingId && !editingId.startsWith("inv_")) {
+        void updateRemoteInvitation(weddingId, editingId, {
+          name: cleanName,
+          phone: cleanPhone,
+          tag: formTag,
+          side: formSide,
+          pax: safePax,
+          note: formNote.trim(),
+        }).catch(() => {});
+      }
       setFeedback(`Data undangan "${cleanName}" diperbarui.`);
     } else {
+      const localId = createLocalId("inv");
       const nextGuest: WeddingInvitationGuest = {
-        id: createLocalId("inv"),
+        id: localId,
         name: cleanName,
         phone: cleanPhone,
         tag: formTag,
@@ -404,6 +564,27 @@ export default function UndanganPage() {
         note: formNote.trim(),
       };
       setGuests((prev) => [nextGuest, ...prev]);
+      if (isAuthenticated && weddingId) {
+        void createRemoteInvitations(weddingId, [
+          {
+            name: cleanName,
+            phone: cleanPhone,
+            tag: formTag,
+            side: formSide,
+            pax: safePax,
+            note: formNote.trim(),
+          },
+        ])
+          .then((res) => {
+            const saved = res.invitation;
+            if (saved) {
+              setGuests((prev) =>
+                prev.map((g) => (g.id === localId ? saved : g)),
+              );
+            }
+          })
+          .catch(() => {});
+      }
       setFeedback(`"${cleanName}" ditambahkan ke daftar undangan.`);
     }
     setDrawerOpen(false);
@@ -434,6 +615,11 @@ export default function UndanganPage() {
           : g,
       ),
     );
+    if (isAuthenticated && weddingId && !guest.id.startsWith("inv_")) {
+      void updateRemoteInvitation(weddingId, guest.id, { sent: true }).catch(
+        () => {},
+      );
+    }
     setFeedback(`WhatsApp dibuka untuk ${guest.name} & ditandai terkirim.`);
   };
 
@@ -456,22 +642,32 @@ export default function UndanganPage() {
   };
 
   const handleToggleSent = (guestId: string) => {
+    const target = guests.find((g) => g.id === guestId);
+    const nextSent = target ? !target.sent : true;
     setGuests((prev) =>
       prev.map((g) =>
         g.id === guestId
           ? {
               ...g,
-              sent: !g.sent,
-              sentAt: !g.sent ? new Date().toISOString() : null,
+              sent: nextSent,
+              sentAt: nextSent ? new Date().toISOString() : null,
             }
           : g,
       ),
     );
+    if (isAuthenticated && weddingId && !guestId.startsWith("inv_")) {
+      void updateRemoteInvitation(weddingId, guestId, { sent: nextSent }).catch(
+        () => {},
+      );
+    }
   };
 
   const handleDeleteGuest = (guest: WeddingInvitationGuest) => {
     setGuests((prev) => prev.filter((g) => g.id !== guest.id));
     setConfirmDeleteId(null);
+    if (isAuthenticated && weddingId && !guest.id.startsWith("inv_")) {
+      void deleteRemoteInvitation(weddingId, guest.id).catch(() => {});
+    }
     setFeedback(`"${guest.name}" dihapus dari daftar undangan.`);
   };
 
@@ -536,6 +732,21 @@ export default function UndanganPage() {
               <span>Kirim Beruntun ({readyToSendGuests.length})</span>
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setImportOpen((prev) => !prev)}
+            aria-expanded={importOpen}
+            className={cn(
+              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent",
+              importOpen
+                ? "border-brand-accent bg-brand-accent-tint text-brand-primary"
+                : "border-brand-border-accent bg-surface-card text-brand-primary hover:bg-brand-accent-tint/60",
+            )}
+          >
+            <Upload className="h-3.5 w-3.5 text-brand-accent-dark" aria-hidden="true" />
+            <span>Import Massal</span>
+          </button>
 
           <button
             type="button"
@@ -696,6 +907,93 @@ export default function UndanganPage() {
                   className="inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-semibold text-ink-muted hover:text-brand-primary"
                 >
                   Selesai
+                </button>
+              </div>
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* Bulk Paste Importer Panel (Excel / Sheets / Table) */}
+      <AnimatePresence initial={false}>
+        {importOpen && (
+          <motion.section
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2 }}
+            aria-label="Import massal daftar tamu"
+            className="rounded-[24px] border border-brand-border-accent bg-surface-card p-5 shadow-sm space-y-3"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-brand-accent-dark">
+                  Import Massal dari Excel / Google Sheets
+                </p>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Tempel langsung tabel (kolom: <code className="rounded bg-brand-tint px-1">No · Nama · Pax · Tag/Pihak</code> seperti{" "}
+                  <code className="rounded bg-brand-tint px-1">1 dinda 3 Teman Sarah</code>). Tag &amp; pihak terdeteksi otomatis.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImportOpen(false)}
+                aria-label="Tutup panel import massal"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full text-ink-muted hover:bg-brand-tint hover:text-brand-primary"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <textarea
+              rows={6}
+              value={importRaw}
+              onChange={(e) => setImportRaw(e.target.value)}
+              placeholder={"1\tdinda\t3\tTeman Sarah\n2\tulan\t1\tTeman Sarah\n..."}
+              className="w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 p-3.5 font-mono text-xs text-ink-primary placeholder:text-ink-muted focus:border-brand-accent focus:bg-white focus:outline-none"
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs font-medium text-ink-secondary tabular-nums">
+                {parsedImportPreview.length > 0 ? (
+                  <>
+                    Terdeteksi{" "}
+                    <strong className="text-brand-primary">
+                      {parsedImportPreview.length} tamu
+                    </strong>{" "}
+                    ·{" "}
+                    <strong className="text-[#0B6E64]">
+                      {parsedImportPreview.reduce((s, g) => s + g.pax, 0)} pax
+                    </strong>
+                  </>
+                ) : (
+                  "Tempel daftar tamu di kotak atas untuk melihat pratinjau."
+                )}
+              </p>
+
+              <div className="flex items-center gap-2">
+                {importRaw && (
+                  <button
+                    type="button"
+                    onClick={() => setImportRaw("")}
+                    className="min-h-[40px] rounded-full border border-brand-primary/15 px-3.5 text-xs font-semibold text-ink-secondary hover:text-brand-primary"
+                  >
+                    Bersihkan
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={parsedImportPreview.length === 0}
+                  onClick={handleBulkImport}
+                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-primary-soft disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  <Upload className="h-3.5 w-3.5 text-brand-accent-light" />
+                  <span>
+                    Import{" "}
+                    {parsedImportPreview.length > 0
+                      ? `${parsedImportPreview.length} Tamu`
+                      : "Sekarang"}
+                  </span>
                 </button>
               </div>
             </div>
