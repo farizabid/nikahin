@@ -277,6 +277,8 @@ export default function UndanganPage() {
   const [templateOpen, setTemplateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importRaw, setImportRaw] = useState("");
+  const [editingTargetPax, setEditingTargetPax] = useState(false);
+  const [targetPaxInput, setTargetPaxInput] = useState("");
   const [batchQueueIds, setBatchQueueIds] = useState<string[] | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -479,8 +481,23 @@ export default function UndanganPage() {
   const handleSyncPaxToProfile = () => {
     if (stats.totalPax <= 0) return;
     updateConcept({ guestEstimate: stats.totalPax });
+    setEditingTargetPax(false);
     setFeedback(
       `Target tamu diperbarui ke ${stats.totalPax} pax (tersinkron ke Budget & Konsep).`,
+    );
+  };
+
+  const handleSaveTargetPax = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const parsed = Number.parseInt(targetPaxInput.replace(/[^\d]/g, ""), 10);
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 50000) {
+      setFeedback("Masukkan target pax antara 1 sampai 50.000.");
+      return;
+    }
+    updateConcept({ guestEstimate: parsed });
+    setEditingTargetPax(false);
+    setFeedback(
+      `Target kapasitas tamu disimpan: ${parsed.toLocaleString("id-ID")} pax (tersinkron ke Budget & pasangan).`,
     );
   };
 
@@ -839,74 +856,157 @@ export default function UndanganPage() {
         </div>
       </section>
 
-      {/* Connected Budget & Pax Capacity Strip */}
+      {/* Connected Budget & Target Pax Capacity Strip */}
       <section
-        aria-label="Koneksi jumlah tamu dengan budget"
+        aria-label="Target pax dan koneksi budget"
         className={cn(
-          "flex flex-col gap-3 rounded-2xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between",
+          "space-y-2.5 rounded-2xl border px-4 py-3.5 text-xs",
           plannedPax > 0 && paxDiff > 0
             ? "border-[#BE123C]/25 bg-[#FFF1F2] text-[#9F1239]"
             : "border-brand-primary/10 bg-surface-card/95 text-ink-secondary shadow-sm",
         )}
       >
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-          {plannedPax > 0 && paxDiff > 0 ? (
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[#BE123C]">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              Melebihi target {plannedPax} pax (+{paxDiff} pax)
-            </span>
-          ) : (
-            <span>
-              Kapasitas target:{" "}
-              <strong className="font-semibold text-brand-primary">
-                {plannedPax > 0 ? `${stats.totalPax} / ${plannedPax} pax` : `${stats.totalPax} pax`}
-              </strong>
-              {plannedPax > 0 && stats.totalPax <= plannedPax && (
-                <span className="ml-1.5 font-semibold text-[#0B6E64]">
-                  (sisa {plannedPax - stats.totalPax} pax)
-                </span>
-              )}
-            </span>
-          )}
-
-          {budgetSummary.totalAllocated > 0 && (
-            <>
-              <span aria-hidden="true" className="opacity-40">
-                ·
-              </span>
-              <span>
-                Budget:{" "}
-                <strong className="font-semibold text-brand-primary">
-                  Rp {Math.round(budgetSummary.totalAllocated / 1_000_000).toLocaleString("id-ID")} jt
-                </strong>
-                {budgetPerPax > 0 && (
-                  <span className="ml-1 text-ink-muted">
-                    (~Rp {budgetPerPax.toLocaleString("id-ID")}/pax)
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 tabular-nums">
+            {editingTargetPax ? (
+              <form
+                onSubmit={handleSaveTargetPax}
+                className="inline-flex flex-wrap items-center gap-1.5"
+              >
+                <label
+                  htmlFor="target-pax-inline"
+                  className="font-semibold text-brand-primary"
+                >
+                  Target Pax:
+                </label>
+                <input
+                  id="target-pax-inline"
+                  type="number"
+                  min={1}
+                  max={50000}
+                  autoFocus
+                  value={targetPaxInput}
+                  onChange={(e) => setTargetPaxInput(e.target.value)}
+                  placeholder="300"
+                  className="min-h-[34px] w-24 rounded-full border border-brand-accent bg-white px-3 text-xs font-semibold text-brand-primary tabular-nums focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="min-h-[34px] rounded-full bg-brand-primary px-3 text-[11px] font-semibold text-white"
+                >
+                  Simpan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingTargetPax(false)}
+                  className="min-h-[34px] rounded-full px-2 text-[11px] font-semibold text-ink-muted hover:text-brand-primary"
+                >
+                  Batal
+                </button>
+              </form>
+            ) : (
+              <>
+                {plannedPax > 0 && paxDiff > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#BE123C]">
+                    <AlertTriangle
+                      className="h-3.5 w-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    Total {stats.totalPax} / Target {plannedPax} pax (Melebihi +
+                    {paxDiff} pax)
+                  </span>
+                ) : (
+                  <span>
+                    Target Pax:{" "}
+                    <strong className="font-semibold text-brand-primary">
+                      {plannedPax > 0
+                        ? `${stats.totalPax} / ${plannedPax} pax`
+                        : "Belum diatur"}
+                    </strong>
+                    {plannedPax > 0 && stats.totalPax <= plannedPax && (
+                      <span className="ml-1.5 font-semibold text-[#0B6E64]">
+                        (sisa {plannedPax - stats.totalPax} pax)
+                      </span>
+                    )}
                   </span>
                 )}
-              </span>
-            </>
-          )}
-        </div>
 
-        {stats.totalPax > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTargetPaxInput(
+                      String(plannedPax > 0 ? plannedPax : Math.max(stats.totalPax, 200)),
+                    );
+                    setEditingTargetPax(true);
+                  }}
+                  className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-brand-primary/15 bg-white px-2.5 text-[11px] font-semibold text-brand-primary transition hover:border-brand-accent"
+                >
+                  <PencilLine className="h-3 w-3" aria-hidden="true" />
+                  <span>{plannedPax > 0 ? "Ubah Target" : "Atur Target Pax"}</span>
+                </button>
+              </>
+            )}
+
+            {budgetSummary.totalAllocated > 0 && (
+              <>
+                <span aria-hidden="true" className="opacity-40">
+                  ·
+                </span>
+                <span>
+                  Budget:{" "}
+                  <strong className="font-semibold text-brand-primary">
+                    Rp{" "}
+                    {Math.round(
+                      budgetSummary.totalAllocated / 1_000_000,
+                    ).toLocaleString("id-ID")}{" "}
+                    jt
+                  </strong>
+                  {budgetPerPax > 0 && (
+                    <span className="ml-1 text-ink-muted">
+                      (~Rp {budgetPerPax.toLocaleString("id-ID")}/pax)
+                    </span>
+                  )}
+                </span>
+              </>
+            )}
+          </div>
+
           <div className="flex flex-wrap items-center gap-2">
-            {stats.totalPax !== plannedPax && (
+            {stats.totalPax > 0 && stats.totalPax !== plannedPax && (
               <button
                 type="button"
                 onClick={handleSyncPaxToProfile}
                 className="inline-flex min-h-[36px] items-center rounded-full border border-brand-primary/15 bg-white px-3.5 text-[11px] font-semibold text-brand-primary transition hover:border-brand-accent"
               >
-                Simpan {stats.totalPax} pax
+                Samakan ke {stats.totalPax} pax
               </button>
             )}
-            <Link
-              href={`/budget?syncPax=${stats.totalPax}`}
-              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-brand-primary px-3.5 text-[11px] font-semibold text-white transition hover:bg-brand-primary-soft"
-            >
-              <span>Hitung di Budget</span>
-              <ArrowRight className="h-3 w-3 text-brand-accent-light" aria-hidden="true" />
-            </Link>
+            {(stats.totalPax > 0 || plannedPax > 0) && (
+              <Link
+                href={`/budget?syncPax=${stats.totalPax > 0 ? stats.totalPax : plannedPax}`}
+                className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-brand-primary px-3.5 text-[11px] font-semibold text-white transition hover:bg-brand-primary-soft"
+              >
+                <span>Hitung di Budget</span>
+                <ArrowRight
+                  className="h-3 w-3 text-brand-accent-light"
+                  aria-hidden="true"
+                />
+              </Link>
+            )}
+          </div>
+        </div>
+
+        {/* Thin capacity progress bar when target pax is set */}
+        {plannedPax > 0 && (
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-brand-tint">
+            <div
+              className="h-full rounded-full transition-[width] duration-300"
+              style={{
+                width: `${Math.min(100, Math.round((stats.totalPax / plannedPax) * 100))}%`,
+                backgroundColor:
+                  paxDiff > 0 ? "#BE123C" : "#0E8A7D",
+              }}
+            />
           </div>
         )}
       </section>
