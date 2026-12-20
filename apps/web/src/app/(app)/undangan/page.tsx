@@ -202,10 +202,15 @@ function parseBulkGuestsText(
     for (let i = 1; i < cols.length; i++) {
       const col = (cols[i] ?? "").trim();
       if (!col) continue;
+      const digitsOnly = col.replace(/[^\d]/g, "");
       if (/^\d{1,2}$/.test(col)) {
         pax = Math.max(1, Math.min(20, Number.parseInt(col, 10)));
-      } else if (/^(\+?62|08)\d[\d\s-]{6,}$/.test(col)) {
-        phone = col;
+      } else if (
+        /^(\+?62|0?8)\d[\d\s\-()]{6,}$/.test(col) &&
+        digitsOnly.length >= 9 &&
+        digitsOnly.length <= 15
+      ) {
+        phone = digitsOnly.startsWith("8") ? `0${digitsOnly}` : col;
       } else {
         label = label ? `${label} ${col}` : col;
       }
@@ -427,9 +432,13 @@ export default function UndanganPage() {
 
   const readyToSendGuests = useMemo(
     () =>
-      filteredGuests.filter(
-        (g) => !g.sent && normalizeIndonesianWaNumber(g.phone).length >= 9,
-      ),
+      filteredGuests
+        .filter((g) => !g.sent)
+        .sort((a, b) => {
+          const aHas = normalizeIndonesianWaNumber(a.phone).length >= 9 ? 1 : 0;
+          const bHas = normalizeIndonesianWaNumber(b.phone).length >= 9 ? 1 : 0;
+          return bHas - aHas;
+        }),
     [filteredGuests],
   );
 
@@ -508,38 +517,103 @@ export default function UndanganPage() {
 
   const handleBulkImport = () => {
     if (parsedImportPreview.length === 0) return;
-    const optimisticGuests: WeddingInvitationGuest[] = parsedImportPreview.map(
-      (item) => ({
-        ...item,
-        id: createLocalId("inv"),
-        sent: false,
-        sentAt: null,
-      }),
-    );
+
+    const existingByName = new Map<string, WeddingInvitationGuest>();
+    for (const g of guests) {
+      const key = g.name.trim().toLowerCase();
+      if (!existingByName.has(key)) {
+        existingByName.set(key, g);
+      }
+    }
+
+    const toCreate: Array<Omit<WeddingInvitationGuest, "id" | "sent" | "sentAt">> = [];
+    const updatesMap = new Map<
+      string,
+      { phone: string; pax: number; tag: GuestTag; side: GuestSide }
+    >();
+
+    for (const item of parsedImportPreview) {
+      const key = item.name.trim().toLowerCase();
+      const existing = existingByName.get(key);
+      if (existing) {
+        const nextPhone = item.phone || existing.phone;
+        if (
+          nextPhone !== existing.phone ||
+          item.pax !== existing.pax ||
+          item.tag !== existing.tag ||
+          item.side !== existing.side
+        ) {
+          updatesMap.set(existing.id, {
+            phone: nextPhone,
+            pax: item.pax,
+            tag: item.tag,
+            side: item.side,
+          });
+        }
+      } else {
+        toCreate.push(item);
+        existingByName.set(key, {
+          ...item,
+          id: "pending",
+          sent: false,
+          sentAt: null,
+        });
+      }
+    }
+
+    const optimisticGuests: WeddingInvitationGuest[] = toCreate.map((item) => ({
+      ...item,
+      id: createLocalId("inv"),
+      sent: false,
+      sentAt: null,
+    }));
     const localIds = new Set(optimisticGuests.map((g) => g.id));
-    setGuests((prev) => [...optimisticGuests, ...prev]);
+
+    setGuests((prev) => [
+      ...optimisticGuests,
+      ...prev.map((g) => {
+        const patch = updatesMap.get(g.id);
+        return patch ? { ...g, ...patch } : g;
+      }),
+    ]);
+
     setImportRaw("");
     setImportOpen(false);
-    const totalPaxAdded = optimisticGuests.reduce((sum, g) => sum + g.pax, 0);
+
+    const createdCount = optimisticGuests.length;
+    const updatedCount = updatesMap.size;
+    const summaryParts: string[] = [];
+    if (createdCount > 0) summaryParts.push(`${createdCount} tamu baru diimpor`);
+    if (updatedCount > 0) summaryParts.push(`${updatedCount} tamu diperbarui`);
     setFeedback(
-      `${optimisticGuests.length} tamu (${totalPaxAdded} pax) berhasil diimpor${isAuthenticated ? " & disinkronkan ke pasangan!" : "!"}`,
+      summaryParts.length > 0
+        ? `${summaryParts.join(" & ")}${isAuthenticated ? " & disinkronkan ke pasangan!" : "!"}`
+        : "Semua tamu pada daftar tersebut sudah ada dengan data yang sama.",
     );
 
     if (isAuthenticated && weddingId) {
-      void createRemoteInvitations(weddingId, parsedImportPreview)
-        .then((res) => {
-          if (res.invitations.length > 0) {
-            setGuests((prev) => [
-              ...res.invitations,
-              ...prev.filter((g) => !localIds.has(g.id)),
-            ]);
-          }
-        })
-        .catch(() => {
-          setFeedback(
-            "Gagal menyinkronkan import tamu ke server. Pastikan database sudah diperbarui.",
-          );
-        });
+      if (toCreate.length > 0) {
+        void createRemoteInvitations(weddingId, toCreate)
+          .then((res) => {
+            if (res.invitations.length > 0) {
+              setGuests((prev) => [
+                ...res.invitations,
+                ...prev.filter((g) => !localIds.has(g.id)),
+              ]);
+            }
+          })
+          .catch(() => {
+            setFeedback(
+              "Gagal menyinkronkan import tamu baru ke server. Pastikan database sudah diperbarui.",
+            );
+          });
+      }
+      if (updatesMap.size > 0) {
+        for (const [id, patch] of updatesMap.entries()) {
+          if (id.startsWith("inv_")) continue;
+          void updateRemoteInvitation(weddingId, id, patch).catch(() => {});
+        }
+      }
     }
   };
 
@@ -646,12 +720,6 @@ export default function UndanganPage() {
 
   const handleSendWa = (guest: WeddingInvitationGuest) => {
     const waNumber = normalizeIndonesianWaNumber(guest.phone);
-    if (!waNumber) {
-      setFeedback(
-        `Nomor WA "${guest.name}" belum diisi. Isi nomor WA atau klik Salin Pesan.`,
-      );
-      return;
-    }
     const text = buildPersonalizedMessage(template, {
       guestId: guest.id,
       guestName: guest.name,
@@ -660,7 +728,10 @@ export default function UndanganPage() {
       cityLabel,
       invitationUrl,
     });
-    const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
+    const url =
+      waNumber.length >= 9
+        ? `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`
+        : `https://wa.me/?text=${encodeURIComponent(text)}`;
     window.open(url, "_blank", "noopener,noreferrer");
 
     setGuests((prev) =>
@@ -675,7 +746,11 @@ export default function UndanganPage() {
         () => {},
       );
     }
-    setFeedback(`WhatsApp dibuka untuk ${guest.name} & ditandai terkirim.`);
+    setFeedback(
+      waNumber.length >= 9
+        ? `WhatsApp dibuka untuk ${guest.name} & ditandai terkirim.`
+        : `WhatsApp dibuka untuk ${guest.name} (pilih kontak di WA) & ditandai terkirim.`,
+    );
   };
 
   const handleCopyMessage = async (guest: WeddingInvitationGuest) => {
@@ -1530,37 +1605,36 @@ export default function UndanganPage() {
                         </td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center justify-end gap-1.5">
-                            {hasWa ? (
-                              <button
-                                type="button"
-                                onClick={() => handleSendWa(guest)}
-                                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full bg-[#0E8A7D] px-3 text-[11px] font-semibold text-white transition hover:opacity-95"
-                              >
-                                <MessageCircle
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                />
-                                <span>WA</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => void handleCopyMessage(guest)}
-                                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full border border-brand-primary/15 bg-white px-3 text-[11px] font-semibold text-brand-primary transition hover:border-brand-accent"
-                              >
-                                {copiedId === guest.id ? (
-                                  <>
-                                    <Check className="h-3.5 w-3.5 text-[#0B6E64]" />
-                                    <span>Tersalin</span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <Copy className="h-3.5 w-3.5" />
-                                    <span>Salin</span>
-                                  </>
-                                )}
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleSendWa(guest)}
+                              title={
+                                hasWa
+                                  ? `Kirim WA langsung ke ${guest.phone}`
+                                  : "Buka WA dengan pesan terisi (pilih kontak di WA)"
+                              }
+                              className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full bg-[#0E8A7D] px-3 text-[11px] font-semibold text-white transition hover:opacity-95"
+                            >
+                              <MessageCircle
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              <span>WA</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyMessage(guest)}
+                              aria-label={`Salin pesan undangan ${guest.name}`}
+                              title="Salin pesan undangan"
+                              className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 bg-white text-ink-secondary transition hover:border-brand-accent hover:text-brand-primary"
+                            >
+                              {copiedId === guest.id ? (
+                                <Check className="h-3.5 w-3.5 text-[#0B6E64]" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                            </button>
 
                             <button
                               type="button"
