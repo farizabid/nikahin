@@ -274,7 +274,6 @@ export async function createPresignedUploadUrl(params: {
     Bucket: bucket,
     Key: key,
     ContentType: validated.contentType,
-    ContentLength: validated.sizeBytes,
   });
 
   const uploadUrl = await getSignedUrl(client, command, {
