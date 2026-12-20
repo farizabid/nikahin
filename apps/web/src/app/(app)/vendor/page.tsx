@@ -7,6 +7,7 @@ import {
   CalendarClock,
   Camera,
   Check,
+  ChevronDown,
   ClipboardList,
   ExternalLink,
   FileText,
@@ -45,7 +46,13 @@ import {
   tryPresignedR2Upload,
   validateSurveyMediaFile,
 } from "@/lib/media-store";
-import { cn, createLocalId, formatIDR, parseMoneyInput } from "@/lib/utils";
+import {
+  cn,
+  createLocalId,
+  formatCompactIDR,
+  formatIDR,
+  parseMoneyInput,
+} from "@/lib/utils";
 
 const STATUS_LABELS: Record<VendorStatus, string> = {
   to_survey: "To Survey",
@@ -120,6 +127,291 @@ function formatSurveyMediaSummary(
   return parts.length > 0 ? parts.join(separator) : "Belum ada media";
 }
 
+function parseVendorCategories(raw: string): string[] {
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const part of raw.split(",")) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    list.push(trimmed);
+  }
+  return list;
+}
+
+function summarizeCategoriesBudget(
+  selectedCats: string[],
+  priceAmount: number,
+  budgetCategories: ReadonlyArray<{ name: string; allocatedAmount: number }>,
+): {
+  totalAllocated: number;
+  diff: number;
+  hasCategories: boolean;
+} {
+  if (selectedCats.length === 0) {
+    return { totalAllocated: 0, diff: 0, hasCategories: false };
+  }
+  const selectedSet = new Set(selectedCats.map((c) => c.trim().toLowerCase()));
+  let totalAllocated = 0;
+  for (const cat of budgetCategories) {
+    if (selectedSet.has(cat.name.trim().toLowerCase())) {
+      totalAllocated += cat.allocatedAmount;
+    }
+  }
+  return {
+    totalAllocated,
+    diff: totalAllocated - priceAmount,
+    hasCategories: true,
+  };
+}
+
+function CategoryMultiSelect({
+  id,
+  options,
+  selected,
+  onChange,
+  placeholder = "Pilih satu atau beberapa kategori...",
+}: {
+  id: string;
+  options: string[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      return;
+    }
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(event.target as Node)
+      ) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [open]);
+
+  const filteredOptions = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter((opt) => opt.toLowerCase().includes(q));
+  }, [options, query]);
+
+  const allFilteredSelected =
+    filteredOptions.length > 0 &&
+    filteredOptions.every((opt) =>
+      selected.some((s) => s.toLowerCase() === opt.toLowerCase()),
+    );
+
+  const toggleOption = (cat: string) => {
+    const exists = selected.some((s) => s.toLowerCase() === cat.toLowerCase());
+    if (exists) {
+      onChange(selected.filter((s) => s.toLowerCase() !== cat.toLowerCase()));
+    } else {
+      onChange([...selected, cat]);
+    }
+  };
+
+  const toggleSelectAll = () => {
+    if (allFilteredSelected) {
+      const toRemove = new Set(filteredOptions.map((o) => o.toLowerCase()));
+      onChange(selected.filter((s) => !toRemove.has(s.toLowerCase())));
+    } else {
+      const existing = new Set(selected.map((s) => s.toLowerCase()));
+      const additions = filteredOptions.filter(
+        (o) => !existing.has(o.toLowerCase()),
+      );
+      onChange([...selected, ...additions]);
+    }
+  };
+
+  const removeOption = (cat: string) => {
+    onChange(selected.filter((s) => s.toLowerCase() !== cat.toLowerCase()));
+  };
+
+  return (
+    <div ref={containerRef} className="relative">
+      <div
+        id={id}
+        role="combobox"
+        tabIndex={0}
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setOpen((prev) => !prev);
+          }
+        }}
+        className={cn(
+          "flex min-h-[46px] w-full cursor-pointer flex-wrap items-center justify-between gap-2 rounded-2xl border bg-white px-3 py-1.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent",
+          open ? "border-brand-accent shadow-sm" : "border-brand-primary/15",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {selected.length === 0 ? (
+            <span className="px-1 text-sm text-ink-muted">{placeholder}</span>
+          ) : (
+            selected.map((cat) => (
+              <span
+                key={cat}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-brand-border-accent bg-brand-accent-tint/80 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-brand-primary"
+              >
+                <span className="truncate">{cat}</span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    removeOption(cat);
+                  }}
+                  aria-label={`Hapus kategori ${cat}`}
+                  className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-brand-primary hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                >
+                  <X className="h-3 w-3" aria-hidden="true" />
+                </button>
+              </span>
+            ))
+          )}
+        </div>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-ink-muted transition-transform duration-150",
+            open && "rotate-180 text-brand-primary",
+          )}
+          aria-hidden="true"
+        />
+      </div>
+
+      {open && (
+        <div
+          role="listbox"
+          aria-multiselectable="true"
+          className="absolute left-0 right-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-brand-border-accent bg-surface-card shadow-[0_20px_48px_-20px_rgba(16,27,48,0.28)]"
+        >
+          {/* Search input inside dropdown */}
+          <div className="border-b border-brand-primary/10 p-2.5">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-ink-muted"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                placeholder="Cari kategori..."
+                aria-label="Cari kategori vendor"
+                className="min-h-[38px] w-full rounded-xl border border-brand-primary/12 bg-canvas/70 pl-8 pr-8 text-xs font-medium text-ink-primary placeholder:text-ink-muted focus:border-brand-accent focus:bg-white focus:outline-none"
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setQuery("");
+                  }}
+                  aria-label="Hapus pencarian kategori"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-ink-muted hover:text-brand-primary"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Select All row */}
+          {filteredOptions.length > 0 && (
+            <div className="border-b border-brand-primary/10 p-1.5">
+              <button
+                type="button"
+                onClick={toggleSelectAll}
+                className="flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold text-brand-primary transition-colors hover:bg-brand-tint"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
+                    allFilteredSelected
+                      ? "border-brand-primary bg-brand-primary text-brand-accent-light"
+                      : "border-brand-primary/25 bg-white",
+                  )}
+                >
+                  {allFilteredSelected && <Check className="h-3 w-3" />}
+                </span>
+                <span>Pilih semua</span>
+              </button>
+            </div>
+          )}
+
+          {/* Options list */}
+          <div className="max-h-52 overflow-y-auto p-1.5">
+            {filteredOptions.length === 0 ? (
+              <p className="px-3 py-3 text-center text-xs text-ink-muted">
+                Kategori tidak ditemukan.
+              </p>
+            ) : (
+              filteredOptions.map((cat) => {
+                const isSelected = selected.some(
+                  (s) => s.toLowerCase() === cat.toLowerCase(),
+                );
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    onClick={() => toggleOption(cat)}
+                    className={cn(
+                      "flex min-h-[38px] w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-semibold transition-colors",
+                      isSelected
+                        ? "bg-brand-accent-tint/80 text-brand-primary"
+                        : "text-ink-primary hover:bg-brand-tint/70",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-colors",
+                        isSelected
+                          ? "border-brand-primary bg-brand-primary text-brand-accent-light"
+                          : "border-brand-primary/25 bg-white",
+                      )}
+                    >
+                      {isSelected && <Check className="h-3 w-3" />}
+                    </span>
+                    <span className="truncate">{cat}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function VendorPage() {
   const {
     snapshot,
@@ -143,7 +435,9 @@ export default function VendorPage() {
 
   // Add vendor form state
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("Venue & Gedung");
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([
+    "Venue",
+  ]);
   const [city, setCity] = useState("Jakarta");
   const [contact, setContact] = useState("");
   const [surveyScheduledAt, setSurveyScheduledAt] = useState("");
@@ -151,13 +445,17 @@ export default function VendorPage() {
   const [rating, setRating] = useState<number>(4.8);
   const [status, setStatus] = useState<VendorStatus>("to_survey");
   const [notes, setNotes] = useState("");
+  const [draftPros, setDraftPros] = useState<string[]>([]);
+  const [draftCons, setDraftCons] = useState<string[]>([]);
+  const [draftProInput, setDraftProInput] = useState("");
+  const [draftConInput, setDraftConInput] = useState("");
   const [draftMedia, setDraftMedia] = useState<VendorSurveyMedia[]>([]);
   const [isUploadingDraft, setIsUploadingDraft] = useState(false);
 
   // ST-07: Detail & Edit Survey Results Modal state
   const [detailVendorId, setDetailVendorId] = useState<string | null>(null);
   const [editName, setEditName] = useState("");
-  const [editCategory, setEditCategory] = useState("");
+  const [editCategories, setEditCategories] = useState<string[]>([]);
   const [editCity, setEditCity] = useState("");
   const [editContact, setEditContact] = useState("");
   const [editStatus, setEditStatus] = useState<VendorStatus>("to_survey");
@@ -285,7 +583,9 @@ export default function VendorPage() {
     pushUnique("Dokumentasi");
     pushUnique("WO & MC");
     for (const v of snapshot.vendors) {
-      pushUnique(v.category);
+      for (const cat of parseVendorCategories(v.category)) {
+        pushUnique(cat);
+      }
     }
     return result;
   }, [snapshot.budgetCategories, snapshot.vendors]);
@@ -294,8 +594,12 @@ export default function VendorPage() {
     const query = searchQuery.trim().toLowerCase();
     return snapshot.vendors.filter((v) => {
       if (statusFilter !== "all" && v.status !== statusFilter) return false;
-      if (categoryFilter !== "all" && v.category !== categoryFilter) {
-        return false;
+      if (categoryFilter !== "all") {
+        const vendorCats = parseVendorCategories(v.category);
+        const matchesCat = vendorCats.some(
+          (c) => c.toLowerCase() === categoryFilter.toLowerCase(),
+        );
+        if (!matchesCat) return false;
       }
       if (query) {
         const hay = `${v.name} ${v.category} ${v.city} ${v.packageName ?? ""} ${v.contact ?? ""} ${v.notes}`.toLowerCase();
@@ -357,7 +661,7 @@ export default function VendorPage() {
   const openVendorDetail = (vendor: VendorSummary) => {
     setDetailVendorId(vendor.id);
     setEditName(vendor.name);
-    setEditCategory(vendor.category);
+    setEditCategories(parseVendorCategories(vendor.category));
     setEditCity(vendor.city ?? "");
     setEditContact(vendor.contact ?? "");
     setEditStatus(vendor.status);
@@ -408,9 +712,13 @@ export default function VendorPage() {
       setDetailError("Nama vendor wajib diisi.");
       return;
     }
+    if (editCategories.length === 0) {
+      setDetailError("Pilih minimal 1 kategori vendor.");
+      return;
+    }
     const res = updateVendorDetails(detailVendor.id, {
       name: trimmedName,
-      category: editCategory.trim() || detailVendor.category,
+      category: editCategories.join(", "),
       city: editCity.trim(),
       contact: editContact.trim(),
       status: editStatus,
@@ -663,9 +971,13 @@ export default function VendorPage() {
 
   const handleAddVendor = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (selectedCategories.length === 0) {
+      setFeedback("Pilih minimal 1 kategori vendor terlebih dahulu.");
+      return;
+    }
     const res = addVendor({
       name: name.trim(),
-      category,
+      category: selectedCategories.join(", "),
       city: city.trim(),
       contact: contact.trim(),
       surveyScheduledAt: surveyScheduledAt.trim()
@@ -674,6 +986,8 @@ export default function VendorPage() {
       quotedPrice: parseMoneyInput(priceRaw),
       rating,
       status,
+      pros: draftPros,
+      cons: draftCons,
       notes: notes.trim(),
       ...(draftMedia.length > 0 ? { surveyMedia: draftMedia } : {}),
     });
@@ -685,6 +999,10 @@ export default function VendorPage() {
     setContact("");
     setSurveyScheduledAt("");
     setNotes("");
+    setDraftPros([]);
+    setDraftCons([]);
+    setDraftProInput("");
+    setDraftConInput("");
     setRating(4.8);
     setDraftMedia([]);
     setShowAddForm(false);
@@ -852,20 +1170,14 @@ export default function VendorPage() {
                 htmlFor="ven-category"
                 className="mb-1.5 block text-xs font-semibold text-brand-primary"
               >
-                Kategori
+                Kategori (bisa pilih lebih dari 1)
               </label>
-              <select
+              <CategoryMultiSelect
                 id="ven-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 py-2.5 text-sm font-medium leading-normal text-ink-primary focus:border-brand-accent focus:outline-none"
-              >
-                {availableCategories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
+                options={availableCategories}
+                selected={selectedCategories}
+                onChange={setSelectedCategories}
+              />
             </div>
 
             <div>
@@ -921,6 +1233,36 @@ export default function VendorPage() {
                 }}
                 className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm font-semibold text-brand-primary tabular-nums focus:border-brand-accent focus:outline-none"
               />
+              {(() => {
+                const enteredPrice = parseMoneyInput(priceRaw);
+                const info = summarizeCategoriesBudget(
+                  selectedCategories,
+                  enteredPrice,
+                  snapshot.budgetCategories,
+                );
+                if (!info.hasCategories) return null;
+                if (info.totalAllocated <= 0) {
+                  return (
+                    <p className="mt-1.5 text-[11px] font-medium text-ink-muted tabular-nums">
+                      Budget kategori terpilih belum diatur (Rp 0)
+                    </p>
+                  );
+                }
+                const isOver = enteredPrice > info.totalAllocated;
+                return (
+                  <p
+                    className={cn(
+                      "mt-1.5 text-[11px] font-medium tabular-nums",
+                      isOver ? "text-[#BE123C]" : "text-[#0B6E64]",
+                    )}
+                  >
+                    Budget: {formatCompactIDR(info.totalAllocated)} ·{" "}
+                    {isOver
+                      ? `Melebihi +${formatCompactIDR(Math.abs(info.diff))}`
+                      : `Masuk budget (sisa ${formatCompactIDR(info.diff)})`}
+                  </p>
+                );
+              })()}
             </div>
 
             <div>
@@ -928,7 +1270,7 @@ export default function VendorPage() {
                 htmlFor="ven-status"
                 className="mb-1.5 block text-xs font-semibold text-brand-primary"
               >
-                Tahap Pipeline
+                Status
               </label>
               <select
                 id="ven-status"
@@ -1006,6 +1348,150 @@ export default function VendorPage() {
                 })}
               </div>
             </div>
+
+            {(status === "surveyed" ||
+              status === "deal" ||
+              status === "rejected") && (
+              <div className="sm:col-span-2 lg:col-span-3 grid grid-cols-1 gap-4 rounded-2xl border border-brand-border-accent bg-brand-accent-tint/35 p-4 md:grid-cols-2">
+                {/* Draft Poin Plus */}
+                <div>
+                  <label
+                    htmlFor="ven-draft-pro"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-700"
+                  >
+                    <ThumbsUp className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Poin Plus ({draftPros.length})</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="ven-draft-pro"
+                      type="text"
+                      maxLength={200}
+                      value={draftProInput}
+                      onChange={(e) => setDraftProInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const clean = draftProInput.trim().slice(0, 200);
+                          if (clean && draftPros.length < MAX_PROS_CONS_ITEMS) {
+                            setDraftPros((prev) => [...prev, clean]);
+                            setDraftProInput("");
+                          }
+                        }
+                      }}
+                      placeholder="Mis. Parkir luas, bonus test food..."
+                      className="min-h-[44px] flex-1 rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = draftProInput.trim().slice(0, 200);
+                        if (clean && draftPros.length < MAX_PROS_CONS_ITEMS) {
+                          setDraftPros((prev) => [...prev, clean]);
+                          setDraftProInput("");
+                        }
+                      }}
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-2xl bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                    >
+                      + Plus
+                    </button>
+                  </div>
+                  {draftPros.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {draftPros.map((item, idx) => (
+                        <span
+                          key={`draft-pro-${idx}-${item}`}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-50 py-1 pl-3 pr-2 text-xs font-medium text-emerald-800"
+                        >
+                          <span className="truncate">{item}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftPros((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            aria-label={`Hapus poin plus ${item}`}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-emerald-700 hover:bg-emerald-200/70"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Draft Poin Minus */}
+                <div>
+                  <label
+                    htmlFor="ven-draft-con"
+                    className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-rose-700"
+                  >
+                    <ThumbsDown className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Poin Minus ({draftCons.length})</span>
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="ven-draft-con"
+                      type="text"
+                      maxLength={200}
+                      value={draftConInput}
+                      onChange={(e) => setDraftConInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          const clean = draftConInput.trim().slice(0, 200);
+                          if (clean && draftCons.length < MAX_PROS_CONS_ITEMS) {
+                            setDraftCons((prev) => [...prev, clean]);
+                            setDraftConInput("");
+                          }
+                        }
+                      }}
+                      placeholder="Mis. Jam tutup ketat, charge lembur..."
+                      className="min-h-[44px] flex-1 rounded-2xl border border-brand-primary/15 bg-white px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const clean = draftConInput.trim().slice(0, 200);
+                        if (clean && draftCons.length < MAX_PROS_CONS_ITEMS) {
+                          setDraftCons((prev) => [...prev, clean]);
+                          setDraftConInput("");
+                        }
+                      }}
+                      className="inline-flex min-h-[44px] shrink-0 items-center justify-center rounded-2xl bg-rose-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-rose-700"
+                    >
+                      + Minus
+                    </button>
+                  </div>
+                  {draftCons.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {draftCons.map((item, idx) => (
+                        <span
+                          key={`draft-con-${idx}-${item}`}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-rose-50 py-1 pl-3 pr-2 text-xs font-medium text-rose-800"
+                        >
+                          <span className="truncate">{item}</span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftCons((prev) =>
+                                prev.filter((_, i) => i !== idx),
+                              )
+                            }
+                            aria-label={`Hapus poin minus ${item}`}
+                            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-rose-700 hover:bg-rose-200/70"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="sm:col-span-2 lg:col-span-3">
               <label
@@ -1422,8 +1908,35 @@ export default function VendorPage() {
                       </div>
                     )}
 
+                    {(() => {
+                      const budgetInfo = summarizeCategoriesBudget(
+                        parseVendorCategories(vendor.category),
+                        vendor.quotedPrice,
+                        snapshot.budgetCategories,
+                      );
+                      if (!budgetInfo.hasCategories || budgetInfo.totalAllocated <= 0) {
+                        return null;
+                      }
+                      const isOver = vendor.quotedPrice > budgetInfo.totalAllocated;
+                      return (
+                        <p
+                          className={cn(
+                            "mt-3 rounded-xl px-3 py-1.5 text-[11px] font-semibold tabular-nums",
+                            isOver
+                              ? "bg-rose-50 text-[#BE123C]"
+                              : "bg-emerald-50/80 text-[#0B6E64]",
+                          )}
+                        >
+                          Budget: {formatCompactIDR(budgetInfo.totalAllocated)} ·{" "}
+                          {isOver
+                            ? `Melebihi +${formatCompactIDR(Math.abs(budgetInfo.diff))}`
+                            : `Masuk budget (sisa ${formatCompactIDR(budgetInfo.diff)})`}
+                        </p>
+                      );
+                    })()}
+
                     {vendor.notes && (
-                      <p className="mt-3 text-xs leading-relaxed text-ink-secondary">
+                      <p className="mt-2.5 text-xs leading-relaxed text-ink-secondary">
                         {vendor.notes}
                       </p>
                     )}
@@ -1620,20 +2133,14 @@ export default function VendorPage() {
                       htmlFor="detail-ven-category"
                       className="mb-1.5 block text-xs font-semibold text-brand-primary"
                     >
-                      Kategori
+                      Kategori (bisa pilih lebih dari 1)
                     </label>
-                    <select
+                    <CategoryMultiSelect
                       id="detail-ven-category"
-                      value={editCategory}
-                      onChange={(e) => setEditCategory(e.target.value)}
-                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-3.5 py-2.5 text-sm font-medium leading-normal text-ink-primary focus:border-brand-accent focus:outline-none"
-                    >
-                      {availableCategories.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
-                        </option>
-                      ))}
-                    </select>
+                      options={availableCategories}
+                      selected={editCategories}
+                      onChange={setEditCategories}
+                    />
                   </div>
 
                   <div>
@@ -1676,7 +2183,7 @@ export default function VendorPage() {
                       htmlFor="detail-ven-status"
                       className="mb-1.5 block text-xs font-semibold text-brand-primary"
                     >
-                      Tahap Pipeline
+                      Status
                     </label>
                     <select
                       id="detail-ven-status"
@@ -1755,6 +2262,39 @@ export default function VendorPage() {
                       }}
                       className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-white px-4 text-sm font-semibold text-brand-primary tabular-nums focus:border-brand-accent focus:outline-none"
                     />
+                    {(() => {
+                      const enteredPrice =
+                        editPriceRaw.trim() === ""
+                          ? 0
+                          : parseMoneyInput(editPriceRaw);
+                      const info = summarizeCategoriesBudget(
+                        editCategories,
+                        enteredPrice,
+                        snapshot.budgetCategories,
+                      );
+                      if (!info.hasCategories) return null;
+                      if (info.totalAllocated <= 0) {
+                        return (
+                          <p className="mt-1.5 text-[11px] font-medium text-ink-muted tabular-nums">
+                            Budget kategori terpilih belum diatur (Rp 0)
+                          </p>
+                        );
+                      }
+                      const isOver = enteredPrice > info.totalAllocated;
+                      return (
+                        <p
+                          className={cn(
+                            "mt-1.5 text-[11px] font-medium tabular-nums",
+                            isOver ? "text-[#BE123C]" : "text-[#0B6E64]",
+                          )}
+                        >
+                          Budget: {formatCompactIDR(info.totalAllocated)} ·{" "}
+                          {isOver
+                            ? `Melebihi +${formatCompactIDR(Math.abs(info.diff))}`
+                            : `Masuk budget (sisa ${formatCompactIDR(info.diff)})`}
+                        </p>
+                      );
+                    })()}
                   </div>
                 </div>
 

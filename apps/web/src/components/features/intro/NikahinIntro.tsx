@@ -47,7 +47,7 @@ const PILLARS = [
   {
     icon: Wallet,
     title: "Budget & Realisasi",
-    desc: "Pagu tiap pos dan catatan DP, termin, hingga lunas.",
+    desc: "Budget tiap pos dan catatan DP, termin, hingga lunas.",
   },
   {
     icon: Building2,

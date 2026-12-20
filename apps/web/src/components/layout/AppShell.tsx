@@ -8,10 +8,9 @@ import {
   AlertTriangle,
   Building2,
   Home,
-  Palette,
+  Mail,
   PiggyBank,
   Plus,
-  Receipt,
   Sparkles,
   Users,
   Wallet,
@@ -26,25 +25,41 @@ import { useGuestWorkspace } from "@/lib/guest-store";
 import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
-  { href: "/home", label: "Beranda", icon: Home },
-  { href: "/tabungan", label: "Tabungan", icon: PiggyBank },
-  { href: "/budget", label: "Budget", icon: Wallet },
-  { href: "/pengeluaran", label: "Pengeluaran", shortLabel: "Bayar", icon: Receipt },
-  { href: "/vendor", label: "Vendor", icon: Building2 },
-  { href: "/konsep", label: "Konsep", icon: Palette },
+  { href: "/home", label: "Beranda", icon: Home, matchPrefixes: ["/home"] },
+  {
+    href: "/tabungan",
+    label: "Tabungan",
+    icon: PiggyBank,
+    matchPrefixes: ["/tabungan"],
+  },
+  {
+    href: "/budget",
+    label: "Budget",
+    icon: Wallet,
+    matchPrefixes: ["/budget", "/pengeluaran"],
+  },
+  {
+    href: "/vendor",
+    label: "Vendor",
+    icon: Building2,
+    matchPrefixes: ["/vendor"],
+  },
+  {
+    href: "/undangan",
+    label: "Undangan",
+    icon: Mail,
+    matchPrefixes: ["/undangan"],
+  },
 ] as const;
 
-const MOBILE_PRIMARY_NAV = [
-  NAV_ITEMS[0], // Beranda
-  NAV_ITEMS[1], // Tabungan
-  NAV_ITEMS[2], // Budget
-  NAV_ITEMS[3], // Pengeluaran (Bayar)
-] as const;
-
-const MOBILE_SECONDARY_NAV = [
-  NAV_ITEMS[4], // Vendor
-  NAV_ITEMS[5], // Konsep
-] as const;
+function isNavItemActive(
+  pathname: string,
+  prefixes: readonly string[],
+): boolean {
+  return prefixes.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -125,6 +140,20 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Link>
 
           <div className="flex shrink-0 items-center gap-1.5">
+            <Link
+              href="/undangan"
+              aria-label="Daftar Undangan"
+              title="Daftar Undangan"
+              className={cn(
+                "flex h-11 w-11 items-center justify-center rounded-full border shadow-sm transition-colors",
+                pathname.startsWith("/undangan")
+                  ? "border-brand-primary bg-brand-primary text-white"
+                  : "border-brand-primary/15 bg-white text-brand-primary hover:border-brand-accent hover:bg-brand-accent-tint",
+              )}
+            >
+              <Mail className="h-4 w-4" />
+            </Link>
+
             <button
               type="button"
               onClick={() => setInviteOpen(true)}
@@ -194,8 +223,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
-            const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = isNavItemActive(pathname, item.matchPrefixes);
             return (
               <Link
                 key={item.href}
@@ -279,29 +307,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       {/* Main Content Canvas — Left offset matches collapsed 76px sidebar on md+; NO z-index stacking context so page modals (z-[70]) paint above bars */}
       <main className="relative mx-auto max-w-[1440px] px-4 pb-28 pt-20 sm:px-6 sm:pt-24 md:pb-14 md:pl-[104px] md:pr-8 md:pt-8 lg:pl-[112px] lg:pr-10">
-        {/* Mobile Quick Sub-Menu Strip (non-sticky, scrolls naturally) so Vendor & Konsep are always 1 tap away */}
-        <div className="mb-4 flex items-center gap-2 overflow-x-auto pb-1 md:hidden">
-          {MOBILE_SECONDARY_NAV.map((item) => {
-            const Icon = item.icon;
-            const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={cn(
-                  "inline-flex min-h-[38px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors",
-                  active
-                    ? "border-brand-primary bg-brand-primary text-white"
-                    : "border-brand-primary/15 bg-white text-brand-primary",
-                )}
-              >
-                <Icon className="h-3.5 w-3.5" />
-                <span>{item.label}</span>
-              </Link>
-            );
-          })}
-        </div>
         {children}
       </main>
 
@@ -317,10 +322,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         }}
       >
         <div className="mx-auto grid max-w-[460px] grid-cols-5 items-center px-2 py-1.5">
-          {MOBILE_PRIMARY_NAV.slice(0, 2).map((item) => {
+          {NAV_ITEMS.slice(0, 2).map((item) => {
             const Icon = item.icon;
-            const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = isNavItemActive(pathname, item.matchPrefixes);
             return (
               <Link
                 key={item.href}
@@ -350,11 +354,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </div>
 
-          {MOBILE_PRIMARY_NAV.slice(2, 4).map((item) => {
+          {NAV_ITEMS.slice(2, 4).map((item) => {
             const Icon = item.icon;
-            const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
-            const mobileLabel = "shortLabel" in item ? item.shortLabel : item.label;
+            const active = isNavItemActive(pathname, item.matchPrefixes);
             return (
               <Link
                 key={item.href}
@@ -367,7 +369,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 )}
               >
                 <Icon className="h-4 w-4 shrink-0" />
-                <span className="max-w-full truncate">{mobileLabel}</span>
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             );
           })}

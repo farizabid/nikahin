@@ -40,6 +40,7 @@ import {
 } from "@/lib/media-store";
 import { getCategoryMineralPalette } from "@/lib/budget-palette";
 import { useSpotlight3D } from "@/components/features/shared/useSpotlight3D";
+import { BudgetSectionTabs } from "@/components/features/shared/BudgetSectionTabs";
 import {
   cn,
   createLocalId,
@@ -795,6 +796,7 @@ export default function PengeluaranPage() {
       />
 
       {/* TOP EDITORIAL HEADER */}
+      <BudgetSectionTabs />
       <section className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
@@ -830,7 +832,7 @@ export default function PengeluaranPage() {
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary tabular-nums">
             <span>
-              Total pagu:{" "}
+              Total budget:{" "}
               <strong className="font-semibold text-ink-primary">
                 {formatIDR(budgetSummary.totalAllocated)}
               </strong>
@@ -842,7 +844,7 @@ export default function PengeluaranPage() {
               href="/budget"
               className="inline-flex items-center gap-1 font-semibold text-brand-primary underline decoration-brand-accent underline-offset-4 hover:text-brand-accent-dark"
             >
-              <span>Atur Peta Pagu</span>
+              <span>Atur Budget</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </Link>
           </div>
@@ -899,7 +901,7 @@ export default function PengeluaranPage() {
             href="/budget"
             className="shrink-0 font-semibold text-[#BE123C] underline underline-offset-4"
           >
-            Sesuaikan Pagu →
+            Sesuaikan Budget →
           </Link>
         </div>
       )}
@@ -1608,10 +1610,10 @@ export default function PengeluaranPage() {
                       )}
                     >
                       {drawerImpact.allocated <= 0
-                        ? `Pagu "${drawerImpact.catName}" belum diatur (Rp 0).`
+                        ? `Budget "${drawerImpact.catName}" belum diatur (Rp 0).`
                         : drawerImpact.willOverbudget
-                          ? `Akan melebihi pagu "${drawerImpact.catName}" sebesar +${formatIDR(drawerImpact.overAmount)} (Overbudget)`
-                          : `Sisa pagu "${drawerImpact.catName}" setelah transaksi ini: ${formatIDR(drawerImpact.remainingAfter)} (Aman)`}
+                          ? `Akan melebihi budget "${drawerImpact.catName}" sebesar +${formatIDR(drawerImpact.overAmount)} (Overbudget)`
+                          : `Sisa budget "${drawerImpact.catName}" setelah transaksi ini: ${formatIDR(drawerImpact.remainingAfter)} (Aman)`}
                     </p>
                   )}
                 </div>

@@ -230,6 +230,8 @@ function getS3Client(): { client: S3Client; bucket: string } {
       region: process.env.R2_REGION?.trim() || "auto",
       endpoint,
       forcePathStyle: true,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
       credentials: {
         accessKeyId,
         secretAccessKey,

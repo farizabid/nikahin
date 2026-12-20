@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { useGuestWorkspace } from "@/lib/guest-store";
+import { BudgetSectionTabs } from "@/components/features/shared/BudgetSectionTabs";
 import {
   BUDGET_RECIPES,
   buildRecipeAllocations,
@@ -151,6 +152,57 @@ export default function BudgetPage() {
     snapshot.concept.guestEstimate,
     snapshot.profile.guestEstimate,
   ]);
+
+  // Support incoming ?syncPax=<N> from /undangan to open live budget simulation immediately
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const rawPax = params.get("syncPax");
+    if (!rawPax) return;
+    const parsedPax = Number.parseInt(rawPax, 10);
+    if (!Number.isFinite(parsedPax) || parsedPax <= 0) return;
+
+    const clamped = clampGuests(parsedPax);
+    setEstimatorOpen(true);
+    setSimGuests(clamped);
+
+    const hasExisting = snapshot.budgetCategories.some(
+      (c) => c.allocatedAmount > 0,
+    );
+    let baseline: Record<string, number>;
+    let originGuests: number;
+    if (hasExisting) {
+      baseline = Object.fromEntries(
+        snapshot.budgetCategories.map((c) => [c.id, c.allocatedAmount]),
+      );
+      originGuests = clampGuests(
+        snapshot.concept.guestEstimate || snapshot.profile.guestEstimate || 300,
+      );
+    } else {
+      const defaultRecipe = BUDGET_RECIPES[1]!;
+      const seeded = buildRecipeAllocations(
+        snapshot.budgetCategories,
+        defaultRecipe.id,
+      );
+      baseline = seeded.allocations;
+      originGuests = seeded.guests;
+      setBaseGuests(originGuests);
+      setActiveRecipeId(defaultRecipe.id);
+    }
+
+    setSimBaselineMap(baseline);
+    setDraftAllocations(
+      scaleAllocationsByGuests(
+        snapshot.budgetCategories,
+        baseline,
+        originGuests,
+        clamped,
+      ),
+    );
+    window.history.replaceState({}, "", "/budget");
+    // Run once on mount when arriving from /undangan
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Auto-dismiss feedback toast
   useEffect(() => {
@@ -351,7 +403,7 @@ export default function BudgetPage() {
       tone: "ok",
       text:
         updatedCount > 0
-          ? `Pagu ${updatedCount} kategori & estimasi ${simGuests} tamu berhasil diterapkan.`
+          ? `Budget ${updatedCount} kategori & estimasi ${simGuests} tamu berhasil diterapkan.`
           : `Estimasi ${simGuests} tamu berhasil diperbarui.`,
     });
   }, [
@@ -383,7 +435,7 @@ export default function BudgetPage() {
       if (!res.ok) {
         setFeedback({
           tone: "error",
-          text: res.error ?? "Gagal mengubah pagu.",
+          text: res.error ?? "Gagal mengubah budget.",
         });
       }
     },
@@ -395,7 +447,7 @@ export default function BudgetPage() {
     if (displayTotalAllocated <= 0) {
       setFeedback({
         tone: "error",
-        text: "Isi pagu budget minimal 1 kategori dulu sebelum menyamakan target tabungan.",
+        text: "Isi budget minimal 1 kategori dulu sebelum menyamakan target tabungan.",
       });
       return;
     }
@@ -484,7 +536,7 @@ export default function BudgetPage() {
         setDrawerOpen(false);
         setFeedback({
           tone: "ok",
-          text: `Pagu "${trimmedName}" diperbarui ke ${formatIDR(amount)}.`,
+          text: `Budget "${trimmedName}" diperbarui ke ${formatIDR(amount)}.`,
         });
       }
     },
@@ -547,11 +599,12 @@ export default function BudgetPage() {
       />
 
       {/* TOP EDITORIAL HEADER — Calm Twin of Pengeluaran */}
+      <BudgetSectionTabs />
       <section className="relative z-10 flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center gap-2">
             <p className="text-xs font-semibold text-brand-accent-dark">
-              Rencana Pagu Budget Pernikahan
+              Rencana Budget Pernikahan
             </p>
             {isSimulating && (
               <span className="inline-flex items-center gap-1 rounded-full bg-brand-accent-tint px-2.5 py-0.5 text-[11px] font-semibold text-brand-accent-dark">
@@ -590,14 +643,14 @@ export default function BudgetPage() {
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary tabular-nums">
             <span>
               {displayTotalAllocated === 0 ? (
-                "Pilih resep cepat di bawah atau klik kartu kategori untuk mulai mengisi pagu."
+                "Pilih resep cepat di bawah atau klik kartu kategori untuk mulai mengisi budget."
               ) : savingsGap <= 0 ? (
                 <>
                   Tabungan saat ini (
                   <strong className="font-semibold text-[#0B6E64]">
                     {formatCompactIDR(savingsSummary.totalSaved)}
                   </strong>
-                  ) sudah menutup total pagu.
+                  ) sudah menutup total budget.
                 </>
               ) : (
                 <>
@@ -609,7 +662,7 @@ export default function BudgetPage() {
                   <strong className="font-semibold text-brand-accent-dark">
                     {formatCompactIDR(savingsGap)}
                   </strong>{" "}
-                  dari total pagu.
+                  dari total budget.
                 </>
               )}
             </span>
@@ -640,7 +693,7 @@ export default function BudgetPage() {
             )}
           >
             <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Bantu Bagi Pagu</span>
+            <span>Bantu Bagi Budget</span>
             {showEstimator ? (
               <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
@@ -672,11 +725,11 @@ export default function BudgetPage() {
       {/* SLEEK PROPORTIONAL COMPOSITION BAR (replaces cramped Treemap!) */}
       {displayTotalAllocated > 0 && (
         <section
-          aria-label="Proporsi pembagian pagu per kategori"
+          aria-label="Proporsi pembagian budget per kategori"
           className="relative z-10 space-y-2 rounded-2xl border border-brand-primary/10 bg-surface-card/90 px-4 py-3 shadow-sm"
         >
           <div className="flex items-center justify-between text-[11px] font-semibold text-ink-secondary">
-            <span>Proporsi Pagu ({displayCategories.length} pos)</span>
+            <span>Proporsi Budget ({displayCategories.length} pos)</span>
             <span className="tabular-nums">
               Target tabungan: {formatCompactIDR(savingsSummary.goalAmount)}
             </span>
@@ -692,7 +745,7 @@ export default function BudgetPage() {
                     key={cat.id}
                     type="button"
                     title={`${cat.name}: ${formatIDR(cat.allocated)} (${cat.sharePercent}%)`}
-                    aria-label={`Pilih ${cat.name}, ${cat.sharePercent}% dari total pagu`}
+                    aria-label={`Pilih ${cat.name}, ${cat.sharePercent}% dari total budget`}
                     onClick={() =>
                       setExpandedId((prev) => (prev === cat.id ? null : cat.id))
                     }
@@ -719,16 +772,16 @@ export default function BudgetPage() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.2 }}
-            aria-label="Bantu estimasi pagu otomatis"
+            aria-label="Bantu estimasi budget otomatis"
             className="relative z-10 rounded-[24px] border border-brand-border-accent bg-surface-card p-5 shadow-sm"
           >
             <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
               <div className="space-y-1">
                 <p className="text-xs font-semibold text-brand-accent-dark">
-                  Bantu Bagi Pagu Otomatis
+                  Bantu Bagi Budget Otomatis
                 </p>
                 <p className="text-xs text-ink-secondary">
-                  Pilih contoh skala acara atau geser jumlah tamu untuk melihat simulasi pagu sebelum disimpan.
+                  Pilih contoh skala acara atau geser jumlah tamu untuk melihat simulasi budget sebelum disimpan.
                 </p>
               </div>
 
@@ -805,7 +858,7 @@ export default function BudgetPage() {
                     className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-primary-soft"
                   >
                     <Check className="h-3.5 w-3.5 text-brand-accent-light" aria-hidden="true" />
-                    <span>Terapkan ke Pagu</span>
+                    <span>Terapkan ke Budget</span>
                   </button>
                 </div>
               ) : (
@@ -909,7 +962,7 @@ export default function BudgetPage() {
       </section>
 
       {/* CLEAN EDITORIAL CATEGORY GRID — Calm Hover, Click-to-Adjust, Zero Treemap Chaos */}
-      <section aria-label="Daftar pos pagu budget" className="relative z-10">
+      <section aria-label="Daftar pos budget" className="relative z-10">
         {filteredCategories.length === 0 ? (
           <div className="rounded-[24px] border border-dashed border-brand-primary/15 bg-surface-card/80 px-6 py-12 text-center">
             <p className="font-serif text-xl font-semibold text-brand-primary">
@@ -1013,7 +1066,7 @@ export default function BudgetPage() {
                             e.stopPropagation();
                             openEditDrawer(cat.id);
                           }}
-                          aria-label={`Ubah pagu ${cat.name}`}
+                          aria-label={`Ubah budget ${cat.name}`}
                           className="inline-flex h-9 w-9 items-center justify-center rounded-full text-ink-muted transition hover:bg-brand-tint hover:text-brand-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
                         >
                           <PencilLine className="h-4 w-4" aria-hidden="true" />
@@ -1188,7 +1241,7 @@ export default function BudgetPage() {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs font-semibold text-brand-accent-dark">
-                      {drawerMode === "add" ? "Pos Baru" : "Ubah Pagu Kategori"}
+                      {drawerMode === "add" ? "Pos Baru" : "Ubah Budget Kategori"}
                     </p>
                     <h2
                       id="budget-drawer-title"
@@ -1242,7 +1295,7 @@ export default function BudgetPage() {
                       htmlFor="budget-cat-amount"
                       className="block text-xs font-semibold text-brand-primary"
                     >
-                      Target Pagu (Rp)
+                      Target Budget (Rp)
                     </label>
                     <div className="relative">
                       <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-xs font-semibold text-ink-muted">
@@ -1266,7 +1319,7 @@ export default function BudgetPage() {
                     {/* Smooth Range Slider */}
                     <input
                       type="range"
-                      aria-label="Geser target pagu kategori"
+                      aria-label="Geser target budget kategori"
                       min={0}
                       max={getSliderMax(formNumericAmount)}
                       step={500_000}
@@ -1312,7 +1365,7 @@ export default function BudgetPage() {
                       </div>
                       <div className="flex items-center justify-between">
                         <span className="text-ink-secondary">
-                          Sisa pagu setelah disimpan
+                          Sisa budget setelah disimpan
                         </span>
                         <strong
                           className={

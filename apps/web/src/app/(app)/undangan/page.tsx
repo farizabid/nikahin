@@ -1,0 +1,1350 @@
+"use client";
+
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Mail,
+  MessageCircle,
+  PencilLine,
+  Plus,
+  Search,
+  Send,
+  Trash2,
+  Users,
+  X,
+} from "lucide-react";
+import { useGuestWorkspace } from "@/lib/guest-store";
+import { cn, createLocalId, formatIndoDate } from "@/lib/utils";
+
+type GuestTag = "teman" | "keluarga" | "tetangga" | "vip";
+type GuestSide = "partner_a" | "partner_b" | "joint";
+type SentFilter = "all" | "unsent" | "sent";
+
+interface WeddingInvitationGuest {
+  id: string;
+  name: string;
+  phone: string;
+  tag: GuestTag;
+  side: GuestSide;
+  pax: number;
+  sent: boolean;
+  sentAt: string | null;
+  note: string;
+}
+
+interface InvitationStoreData {
+  guests: WeddingInvitationGuest[];
+  template: string;
+  invitationUrl: string;
+}
+
+const TAG_META: Record<
+  GuestTag,
+  { label: string; badgeClass: string; activeClass: string }
+> = {
+  teman: {
+    label: "Teman",
+    badgeClass: "bg-brand-tint text-brand-primary",
+    activeClass: "border-brand-primary bg-brand-primary text-white",
+  },
+  keluarga: {
+    label: "Keluarga",
+    badgeClass: "bg-[#EAF6F5] text-[#0B6E64]",
+    activeClass: "border-[#0B6E64] bg-[#0B6E64] text-white",
+  },
+  tetangga: {
+    label: "Tetangga",
+    badgeClass: "bg-[#FEF3C7] text-[#92400E]",
+    activeClass: "border-[#92400E] bg-[#92400E] text-white",
+  },
+  vip: {
+    label: "VIP",
+    badgeClass: "bg-brand-accent-tint text-brand-accent-dark",
+    activeClass: "border-brand-accent-dark bg-brand-accent-dark text-white",
+  },
+};
+
+const TAG_LIST: readonly GuestTag[] = ["teman", "keluarga", "tetangga", "vip"];
+
+const DEFAULT_TEMPLATE = `Halo {nama_tamu} 👋
+
+Dengan penuh rasa syukur, kami {pasangan} bermaksud mengundang Bapak/Ibu/Saudara/i untuk hadir dan memberikan doa restu pada acara pernikahan kami:
+
+📅 Tanggal: {tanggal}
+📍 Lokasi: {kota}
+{link_baris}
+Merupakan suatu kehormatan dan kebahagiaan bagi kami apabila {nama_tamu} berkenan hadir. Terima kasih banyak 🙏`;
+
+function normalizeIndonesianWaNumber(raw: string): string {
+  const digits = raw.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (digits.startsWith("62")) return digits;
+  if (digits.startsWith("0")) return `62${digits.slice(1)}`;
+  if (digits.startsWith("8")) return `62${digits}`;
+  return digits;
+}
+
+function buildPersonalizedMessage(
+  template: string,
+  params: {
+    guestName: string;
+    coupleLabel: string;
+    dateLabel: string;
+    cityLabel: string;
+    invitationUrl: string;
+  },
+): string {
+  const cleanLink = params.invitationUrl.trim();
+  const linkLine = cleanLink ? `💌 Undangan digital: ${cleanLink}\n` : "";
+  return template
+    .replaceAll("{nama_tamu}", params.guestName)
+    .replaceAll("{pasangan}", params.coupleLabel)
+    .replaceAll("{tanggal}", params.dateLabel)
+    .replaceAll("{kota}", params.cityLabel)
+    .replaceAll("{link_baris}", linkLine)
+    .replaceAll("{link_undangan}", cleanLink);
+}
+
+function getStorageKey(weddingId: string | null): string {
+  return `nikahin:invitations:${weddingId ?? "guest"}:v1`;
+}
+
+export default function UndanganPage() {
+  const { snapshot, weddingId, budgetSummary, updateConcept } =
+    useGuestWorkspace();
+
+  const partnerAName = snapshot.profile.partnerAName?.trim() || "Pasangan A";
+  const partnerBName = snapshot.profile.partnerBName?.trim() || "Pasangan B";
+  const coupleLabel = `${partnerAName} & ${partnerBName}`;
+  const dateLabel = snapshot.profile.isDateUnsure
+    ? "Segera diinformasikan"
+    : formatIndoDate(snapshot.profile.targetDate);
+  const cityLabel = snapshot.profile.city?.trim() || "Segera diinformasikan";
+
+  const [guests, setGuests] = useState<WeddingInvitationGuest[]>([]);
+  const [template, setTemplate] = useState<string>(DEFAULT_TEMPLATE);
+  const [invitationUrl, setInvitationUrl] = useState<string>("");
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+
+  // Filters
+  const [tagFilter, setTagFilter] = useState<GuestTag | "all">("all");
+  const [sideFilter, setSideFilter] = useState<GuestSide | "all">("all");
+  const [sentFilter, setSentFilter] = useState<SentFilter>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // UI Controls
+  const [templateOpen, setTemplateOpen] = useState(false);
+  const [batchQueueIds, setBatchQueueIds] = useState<string[] | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  // Form fields
+  const [formName, setFormName] = useState("");
+  const [formPhone, setFormPhone] = useState("");
+  const [formTag, setFormTag] = useState<GuestTag>("teman");
+  const [formSide, setFormSide] = useState<GuestSide>("partner_a");
+  const [formPax, setFormPax] = useState<number>(2);
+  const [formNote, setFormNote] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const storageKey = getStorageKey(weddingId);
+
+  // Hydrate from localStorage scoped by workspace
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<InvitationStoreData>;
+        if (Array.isArray(parsed.guests)) {
+          setGuests(parsed.guests);
+        } else {
+          setGuests([]);
+        }
+        if (typeof parsed.template === "string" && parsed.template.trim()) {
+          setTemplate(parsed.template);
+        } else {
+          setTemplate(DEFAULT_TEMPLATE);
+        }
+        if (typeof parsed.invitationUrl === "string") {
+          setInvitationUrl(parsed.invitationUrl);
+        } else {
+          setInvitationUrl("");
+        }
+      } else {
+        setGuests([]);
+        setTemplate(DEFAULT_TEMPLATE);
+        setInvitationUrl("");
+      }
+    } catch {
+      setGuests([]);
+    }
+    setLoadedKey(storageKey);
+  }, [storageKey]);
+
+  // Persist to localStorage
+  useEffect(() => {
+    if (typeof window === "undefined" || loadedKey !== storageKey) return;
+    try {
+      const payload: InvitationStoreData = {
+        guests,
+        template,
+        invitationUrl,
+      };
+      window.localStorage.setItem(storageKey, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [guests, template, invitationUrl, storageKey, loadedKey]);
+
+  // Auto-dismiss feedback
+  useEffect(() => {
+    if (!feedback) return;
+    const t = window.setTimeout(() => setFeedback(null), 3500);
+    return () => window.clearTimeout(t);
+  }, [feedback]);
+
+  // Escape key closes drawer
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [drawerOpen]);
+
+  const sideLabel = useCallback(
+    (side: GuestSide): string => {
+      if (side === "partner_a") return `Dari ${partnerAName}`;
+      if (side === "partner_b") return `Dari ${partnerBName}`;
+      return "Bersama";
+    },
+    [partnerAName, partnerBName],
+  );
+
+  const stats = useMemo(() => {
+    let totalPax = 0;
+    let sentCount = 0;
+    let partnerACount = 0;
+    let partnerBCount = 0;
+    let jointCount = 0;
+    for (const g of guests) {
+      totalPax += Math.max(1, g.pax || 1);
+      if (g.sent) sentCount += 1;
+      if (g.side === "partner_a") partnerACount += 1;
+      else if (g.side === "partner_b") partnerBCount += 1;
+      else jointCount += 1;
+    }
+    return {
+      totalGuests: guests.length,
+      totalPax,
+      sentCount,
+      unsentCount: guests.length - sentCount,
+      partnerACount,
+      partnerBCount,
+      jointCount,
+    };
+  }, [guests]);
+
+  const filteredGuests = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return guests.filter((g) => {
+      if (tagFilter !== "all" && g.tag !== tagFilter) return false;
+      if (sideFilter !== "all" && g.side !== sideFilter) return false;
+      if (sentFilter === "sent" && !g.sent) return false;
+      if (sentFilter === "unsent" && g.sent) return false;
+      if (q) {
+        const hay = `${g.name} ${g.phone} ${g.note} ${TAG_META[g.tag].label} ${sideLabel(g.side)}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [guests, tagFilter, sideFilter, sentFilter, searchQuery, sideLabel]);
+
+  const readyToSendGuests = useMemo(
+    () =>
+      filteredGuests.filter(
+        (g) => !g.sent && normalizeIndonesianWaNumber(g.phone).length >= 9,
+      ),
+    [filteredGuests],
+  );
+
+  const currentBatchGuest = useMemo(() => {
+    if (!batchQueueIds || batchQueueIds.length === 0) return null;
+    for (const id of batchQueueIds) {
+      const found = guests.find((g) => g.id === id);
+      if (found) return found;
+    }
+    return null;
+  }, [batchQueueIds, guests]);
+
+  const startBatchQueue = () => {
+    if (readyToSendGuests.length === 0) {
+      setFeedback(
+        "Semua tamu di filter ini sudah terkirim atau belum punya nomor WA.",
+      );
+      return;
+    }
+    setBatchQueueIds(readyToSendGuests.map((g) => g.id));
+  };
+
+  const handleBatchSendNext = () => {
+    if (!currentBatchGuest || !batchQueueIds) return;
+    handleSendWa(currentBatchGuest);
+    const remaining = batchQueueIds.filter((id) => id !== currentBatchGuest.id);
+    if (remaining.length === 0) {
+      setBatchQueueIds(null);
+      setFeedback("Mantap! Seluruh antrean undangan WhatsApp sudah dibuka.");
+    } else {
+      setBatchQueueIds(remaining);
+    }
+  };
+
+  const handleBatchSkip = () => {
+    if (!currentBatchGuest || !batchQueueIds) return;
+    const remaining = batchQueueIds.filter((id) => id !== currentBatchGuest.id);
+    setBatchQueueIds(remaining.length > 0 ? remaining : null);
+  };
+
+  const plannedPax =
+    snapshot.concept.guestEstimate || snapshot.profile.guestEstimate || 0;
+  const paxDiff = plannedPax > 0 ? stats.totalPax - plannedPax : 0;
+  const budgetPerPax =
+    budgetSummary.totalAllocated > 0 && stats.totalPax > 0
+      ? Math.round(budgetSummary.totalAllocated / stats.totalPax)
+      : 0;
+
+  const handleSyncPaxToProfile = () => {
+    if (stats.totalPax <= 0) return;
+    updateConcept({ guestEstimate: stats.totalPax });
+    setFeedback(
+      `Target tamu diperbarui ke ${stats.totalPax} pax (tersinkron ke Budget & Konsep).`,
+    );
+  };
+
+  const openAddDrawer = () => {
+    setEditingId(null);
+    setFormName("");
+    setFormPhone("");
+    setFormTag("teman");
+    setFormSide("partner_a");
+    setFormPax(2);
+    setFormNote("");
+    setFormError(null);
+    setDrawerOpen(true);
+  };
+
+  const openEditDrawer = (guest: WeddingInvitationGuest) => {
+    setEditingId(guest.id);
+    setFormName(guest.name);
+    setFormPhone(guest.phone);
+    setFormTag(guest.tag);
+    setFormSide(guest.side);
+    setFormPax(guest.pax);
+    setFormNote(guest.note);
+    setFormError(null);
+    setDrawerOpen(true);
+  };
+
+  const handleSubmitGuest = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const cleanName = formName.trim();
+    if (!cleanName) {
+      setFormError("Nama tamu wajib diisi.");
+      return;
+    }
+    const safePax = Math.max(1, Math.min(20, Math.round(formPax || 1)));
+    const cleanPhone = formPhone.trim();
+
+    if (editingId) {
+      setGuests((prev) =>
+        prev.map((g) =>
+          g.id === editingId
+            ? {
+                ...g,
+                name: cleanName,
+                phone: cleanPhone,
+                tag: formTag,
+                side: formSide,
+                pax: safePax,
+                note: formNote.trim(),
+              }
+            : g,
+        ),
+      );
+      setFeedback(`Data undangan "${cleanName}" diperbarui.`);
+    } else {
+      const nextGuest: WeddingInvitationGuest = {
+        id: createLocalId("inv"),
+        name: cleanName,
+        phone: cleanPhone,
+        tag: formTag,
+        side: formSide,
+        pax: safePax,
+        sent: false,
+        sentAt: null,
+        note: formNote.trim(),
+      };
+      setGuests((prev) => [nextGuest, ...prev]);
+      setFeedback(`"${cleanName}" ditambahkan ke daftar undangan.`);
+    }
+    setDrawerOpen(false);
+  };
+
+  const handleSendWa = (guest: WeddingInvitationGuest) => {
+    const waNumber = normalizeIndonesianWaNumber(guest.phone);
+    if (!waNumber) {
+      setFeedback(
+        `Nomor WA "${guest.name}" belum diisi. Isi nomor WA atau klik Salin Pesan.`,
+      );
+      return;
+    }
+    const text = buildPersonalizedMessage(template, {
+      guestName: guest.name,
+      coupleLabel,
+      dateLabel,
+      cityLabel,
+      invitationUrl,
+    });
+    const url = `https://wa.me/${waNumber}?text=${encodeURIComponent(text)}`;
+    window.open(url, "_blank", "noopener,noreferrer");
+
+    setGuests((prev) =>
+      prev.map((g) =>
+        g.id === guest.id
+          ? { ...g, sent: true, sentAt: new Date().toISOString() }
+          : g,
+      ),
+    );
+    setFeedback(`WhatsApp dibuka untuk ${guest.name} & ditandai terkirim.`);
+  };
+
+  const handleCopyMessage = async (guest: WeddingInvitationGuest) => {
+    const text = buildPersonalizedMessage(template, {
+      guestName: guest.name,
+      coupleLabel,
+      dateLabel,
+      cityLabel,
+      invitationUrl,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(guest.id);
+      window.setTimeout(() => setCopiedId(null), 2000);
+      setFeedback(`Pesan undangan untuk ${guest.name} disalin.`);
+    } catch {
+      setFeedback("Gagal menyalin pesan ke clipboard.");
+    }
+  };
+
+  const handleToggleSent = (guestId: string) => {
+    setGuests((prev) =>
+      prev.map((g) =>
+        g.id === guestId
+          ? {
+              ...g,
+              sent: !g.sent,
+              sentAt: !g.sent ? new Date().toISOString() : null,
+            }
+          : g,
+      ),
+    );
+  };
+
+  const handleDeleteGuest = (guest: WeddingInvitationGuest) => {
+    setGuests((prev) => prev.filter((g) => g.id !== guest.id));
+    setConfirmDeleteId(null);
+    setFeedback(`"${guest.name}" dihapus dari daftar undangan.`);
+  };
+
+  return (
+    <div className="relative space-y-6 pb-10">
+      {/* Header Editorial */}
+      <section className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="space-y-1.5">
+          <p className="text-xs font-semibold text-brand-accent-dark">
+            Daftar Tamu &amp; Kirim Undangan WhatsApp
+          </p>
+          <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+            <h1 className="font-serif text-4xl font-semibold tracking-tight text-brand-primary sm:text-5xl tabular-nums">
+              {stats.totalGuests}{" "}
+              <span className="font-sans text-xl font-semibold text-ink-secondary sm:text-2xl">
+                Undangan
+              </span>
+            </h1>
+            <span className="text-xs font-medium text-ink-secondary tabular-nums">
+              · Total{" "}
+              <strong className="text-ink-primary">{stats.totalPax} pax</strong>{" "}
+              ·{" "}
+              <strong className="text-[#0B6E64]">
+                {stats.sentCount} terkirim
+              </strong>{" "}
+              · {stats.unsentCount} belum
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-secondary tabular-nums">
+            <span>
+              Dari <strong className="text-brand-primary">{partnerAName}</strong>:{" "}
+              {stats.partnerACount}
+            </span>
+            <span aria-hidden="true" className="opacity-40">
+              ·
+            </span>
+            <span>
+              Dari <strong className="text-brand-primary">{partnerBName}</strong>:{" "}
+              {stats.partnerBCount}
+            </span>
+            {stats.jointCount > 0 && (
+              <>
+                <span aria-hidden="true" className="opacity-40">
+                  ·
+                </span>
+                <span>Bersama: {stats.jointCount}</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Top-Right Actions */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {readyToSendGuests.length > 0 && !currentBatchGuest && (
+            <button
+              type="button"
+              onClick={startBatchQueue}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0E8A7D] px-4 text-xs font-semibold text-white shadow-sm transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+            >
+              <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Kirim Beruntun ({readyToSendGuests.length})</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setTemplateOpen((prev) => !prev)}
+            aria-expanded={templateOpen}
+            className={cn(
+              "inline-flex min-h-[44px] items-center gap-1.5 rounded-full border px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent",
+              templateOpen
+                ? "border-brand-accent bg-brand-accent-tint text-brand-primary"
+                : "border-brand-border-accent bg-surface-card text-brand-primary hover:bg-brand-accent-tint/60",
+            )}
+          >
+            <Mail className="h-3.5 w-3.5 text-brand-accent-dark" aria-hidden="true" />
+            <span>Template Pesan WA</span>
+            {templateOpen ? (
+              <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={openAddDrawer}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white shadow-spatial-soft transition hover:bg-brand-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+          >
+            <Plus className="h-4 w-4 text-brand-accent-light" aria-hidden="true" />
+            <span>Tambah Tamu</span>
+          </button>
+        </div>
+      </section>
+
+      {/* Connected Budget & Pax Capacity Strip */}
+      <section
+        aria-label="Koneksi jumlah tamu dengan budget"
+        className={cn(
+          "flex flex-col gap-3 rounded-2xl border px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between",
+          plannedPax > 0 && paxDiff > 0
+            ? "border-[#BE123C]/25 bg-[#FFF1F2] text-[#9F1239]"
+            : "border-brand-primary/10 bg-surface-card/95 text-ink-secondary shadow-sm",
+        )}
+      >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
+          {plannedPax > 0 && paxDiff > 0 ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#BE123C]">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              Melebihi target {plannedPax} pax (+{paxDiff} pax)
+            </span>
+          ) : (
+            <span>
+              Kapasitas target:{" "}
+              <strong className="font-semibold text-brand-primary">
+                {plannedPax > 0 ? `${stats.totalPax} / ${plannedPax} pax` : `${stats.totalPax} pax`}
+              </strong>
+              {plannedPax > 0 && stats.totalPax <= plannedPax && (
+                <span className="ml-1.5 font-semibold text-[#0B6E64]">
+                  (sisa {plannedPax - stats.totalPax} pax)
+                </span>
+              )}
+            </span>
+          )}
+
+          {budgetSummary.totalAllocated > 0 && (
+            <>
+              <span aria-hidden="true" className="opacity-40">
+                ·
+              </span>
+              <span>
+                Budget:{" "}
+                <strong className="font-semibold text-brand-primary">
+                  Rp {Math.round(budgetSummary.totalAllocated / 1_000_000).toLocaleString("id-ID")} jt
+                </strong>
+                {budgetPerPax > 0 && (
+                  <span className="ml-1 text-ink-muted">
+                    (~Rp {budgetPerPax.toLocaleString("id-ID")}/pax)
+                  </span>
+                )}
+              </span>
+            </>
+          )}
+        </div>
+
+        {stats.totalPax > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            {stats.totalPax !== plannedPax && (
+              <button
+                type="button"
+                onClick={handleSyncPaxToProfile}
+                className="inline-flex min-h-[36px] items-center rounded-full border border-brand-primary/15 bg-white px-3.5 text-[11px] font-semibold text-brand-primary transition hover:border-brand-accent"
+              >
+                Simpan {stats.totalPax} pax
+              </button>
+            )}
+            <Link
+              href={`/budget?syncPax=${stats.totalPax}`}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-brand-primary px-3.5 text-[11px] font-semibold text-white transition hover:bg-brand-primary-soft"
+            >
+              <span>Hitung di Budget</span>
+              <ArrowRight className="h-3 w-3 text-brand-accent-light" aria-hidden="true" />
+            </Link>
+          </div>
+        )}
+      </section>
+
+      {/* Sequential WhatsApp Queue Bar */}
+      <AnimatePresence>
+        {currentBatchGuest && batchQueueIds && (
+          <motion.section
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.2 }}
+            aria-label="Mode kirim undangan beruntun"
+            className="rounded-[24px] border border-[#0E8A7D]/30 bg-[#EAF6F5]/85 p-4 shadow-sm sm:p-5"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#0E8A7D] px-2.5 py-0.5 text-[11px] font-semibold text-white tabular-nums">
+                    Sisa antrean: {batchQueueIds.length} tamu
+                  </span>
+                  <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-brand-primary">
+                    {TAG_META[currentBatchGuest.tag].label} ·{" "}
+                    {sideLabel(currentBatchGuest.side)}
+                  </span>
+                </div>
+                <p className="font-serif text-xl font-semibold text-brand-primary">
+                  {currentBatchGuest.name}{" "}
+                  <span className="font-sans text-xs font-medium text-ink-secondary tabular-nums">
+                    ({currentBatchGuest.phone})
+                  </span>
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleBatchSendNext}
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-[#0E8A7D] px-5 text-xs font-semibold text-white shadow-sm transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                >
+                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {batchQueueIds.length > 1
+                      ? "Kirim WA & Lanjut →"
+                      : "Kirim WA (Terakhir)"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleBatchSkip}
+                  className="inline-flex min-h-[44px] items-center rounded-full border border-brand-primary/15 bg-white px-4 text-xs font-semibold text-ink-secondary hover:text-brand-primary"
+                >
+                  Lewati
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBatchQueueIds(null)}
+                  className="inline-flex min-h-[44px] items-center rounded-full px-3 text-xs font-semibold text-ink-muted hover:text-brand-primary"
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* Collapsible WhatsApp Message Template Editor */}
+      <AnimatePresence initial={false}>
+        {templateOpen && (
+          <motion.section
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.2 }}
+            aria-label="Pengaturan template pesan WhatsApp"
+            className="rounded-[24px] border border-brand-border-accent bg-surface-card p-5 shadow-sm space-y-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-xs font-semibold text-brand-accent-dark">
+                  Template Pesan Undangan WhatsApp
+                </p>
+                <p className="mt-0.5 text-xs text-ink-secondary">
+                  Otomatis mengganti{" "}
+                  <code className="rounded bg-brand-tint px-1.5 py-0.5 text-[11px] font-semibold text-brand-primary">
+                    {"{nama_tamu}"}
+                  </code>
+                  ,{" "}
+                  <code className="rounded bg-brand-tint px-1.5 py-0.5 text-[11px] font-semibold text-brand-primary">
+                    {"{pasangan}"}
+                  </code>
+                  ,{" "}
+                  <code className="rounded bg-brand-tint px-1.5 py-0.5 text-[11px] font-semibold text-brand-primary">
+                    {"{tanggal}"}
+                  </code>
+                  , dan{" "}
+                  <code className="rounded bg-brand-tint px-1.5 py-0.5 text-[11px] font-semibold text-brand-primary">
+                    {"{kota}"}
+                  </code>{" "}
+                  saat klik <strong>Kirim WA</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTemplate(DEFAULT_TEMPLATE)}
+                className="min-h-[36px] rounded-full border border-brand-primary/15 px-3 text-[11px] font-semibold text-ink-secondary hover:text-brand-primary"
+              >
+                Reset Default
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <div className="space-y-3">
+                <div>
+                  <label
+                    htmlFor="inv-link-url"
+                    className="mb-1 block text-xs font-semibold text-brand-primary"
+                  >
+                    Link Undangan Digital (Opsional)
+                  </label>
+                  <input
+                    id="inv-link-url"
+                    type="url"
+                    value={invitationUrl}
+                    onChange={(e) => setInvitationUrl(e.target.value)}
+                    placeholder="https://undangan-kalian.com"
+                    className="min-h-[44px] w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 px-4 text-xs text-ink-primary focus:border-brand-accent focus:bg-white focus:outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="inv-template"
+                    className="mb-1 block text-xs font-semibold text-brand-primary"
+                  >
+                    Isi Pesan WhatsApp
+                  </label>
+                  <textarea
+                    id="inv-template"
+                    rows={7}
+                    value={template}
+                    onChange={(e) => setTemplate(e.target.value)}
+                    className="w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 p-3.5 text-xs leading-relaxed text-ink-primary focus:border-brand-accent focus:bg-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {/* Live Preview */}
+              <div className="rounded-2xl border border-brand-primary/10 bg-[#ECE5DD]/55 p-4">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">
+                  Pratinjau Pesan (Contoh: &quot;Budi Santoso&quot;)
+                </p>
+                <div className="mt-2.5 whitespace-pre-line rounded-2xl bg-white p-3.5 text-xs leading-relaxed text-ink-primary shadow-sm">
+                  {buildPersonalizedMessage(template, {
+                    guestName: "Budi Santoso",
+                    coupleLabel,
+                    dateLabel,
+                    cityLabel,
+                    invitationUrl,
+                  })}
+                </div>
+              </div>
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
+
+      {/* Feedback Toast */}
+      <AnimatePresence>
+        {feedback && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            role="status"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-brand-border-accent bg-brand-accent-tint px-4 py-3 text-xs font-semibold text-brand-primary"
+          >
+            <span>{feedback}</span>
+            <button
+              type="button"
+              onClick={() => setFeedback(null)}
+              aria-label="Tutup notifikasi"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full hover:bg-black/5"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Filter & Search Bar */}
+      <section className="space-y-3">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          {/* Tag Filter */}
+          <div
+            role="group"
+            aria-label="Filter tag tamu"
+            className="flex max-w-full flex-nowrap items-center gap-1 overflow-x-auto rounded-full border border-brand-primary/10 bg-surface-card/95 p-1 shadow-sm [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            <button
+              type="button"
+              onClick={() => setTagFilter("all")}
+              className={cn(
+                "min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition",
+                tagFilter === "all"
+                  ? "bg-brand-primary text-white shadow-sm"
+                  : "text-ink-secondary hover:text-brand-primary",
+              )}
+            >
+              Semua Tag
+            </button>
+            {TAG_LIST.map((t) => {
+              const active = tagFilter === t;
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTagFilter(t)}
+                  className={cn(
+                    "min-h-[40px] shrink-0 whitespace-nowrap rounded-full px-3.5 text-xs font-semibold transition",
+                    active
+                      ? "bg-brand-primary text-white shadow-sm"
+                      : "text-ink-secondary hover:text-brand-primary",
+                  )}
+                >
+                  {TAG_META[t].label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Search */}
+          <div className="relative w-full lg:max-w-xs">
+            <Search
+              className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Cari nama tamu atau no. WA..."
+              aria-label="Cari tamu undangan"
+              className="min-h-[44px] w-full rounded-full border border-brand-primary/10 bg-surface-card/95 pl-10 pr-10 text-xs font-medium text-ink-primary placeholder:text-ink-muted focus:border-brand-accent focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Hapus pencarian"
+                className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-ink-muted hover:text-brand-primary"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Couple Side + Sent Status Secondary Pills */}
+        <div className="flex flex-wrap items-center gap-2">
+          {(
+            [
+              { value: "all", label: "Semua Pihak" },
+              { value: "partner_a", label: `Dari ${partnerAName}` },
+              { value: "partner_b", label: `Dari ${partnerBName}` },
+              { value: "joint", label: "Bersama" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setSideFilter(opt.value)}
+              className={cn(
+                "min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition",
+                sideFilter === opt.value
+                  ? "border-brand-primary bg-brand-primary text-white"
+                  : "border-brand-primary/12 bg-surface-card text-ink-secondary hover:border-brand-accent hover:text-brand-primary",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+
+          <span aria-hidden="true" className="mx-1 h-4 w-px bg-brand-primary/15" />
+
+          {(
+            [
+              { value: "all", label: "Semua Status" },
+              { value: "unsent", label: "Belum Dikirim" },
+              { value: "sent", label: "Sudah Dikirim" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setSentFilter(opt.value)}
+              className={cn(
+                "min-h-[36px] rounded-full border px-3.5 text-xs font-semibold transition",
+                sentFilter === opt.value
+                  ? "border-brand-accent bg-brand-accent-tint text-brand-primary"
+                  : "border-brand-primary/12 bg-surface-card text-ink-secondary hover:text-brand-primary",
+              )}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* Guest List Grid */}
+      <section aria-label="Daftar tamu undangan">
+        {filteredGuests.length === 0 ? (
+          <div className="rounded-[24px] border border-dashed border-brand-primary/15 bg-surface-card/80 px-6 py-12 text-center">
+            <p className="font-serif text-xl font-semibold text-brand-primary">
+              {guests.length === 0
+                ? "Belum ada daftar tamu undangan"
+                : "Tidak ada tamu yang cocok dengan filter"}
+            </p>
+            <p className="mt-1 text-xs text-ink-secondary">
+              {guests.length === 0
+                ? `Mulai catat tamu dari ${partnerAName} & ${partnerBName}, beri tag (Teman/Keluarga/Tetangga/VIP), lalu kirim undangan via WhatsApp sekali klik.`
+                : "Coba ubah filter tag, pihak, atau kata kunci pencarian."}
+            </p>
+            <button
+              type="button"
+              onClick={openAddDrawer}
+              className="mt-4 inline-flex min-h-[44px] items-center gap-1.5 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white"
+            >
+              <Plus className="h-4 w-4 text-brand-accent-light" />
+              <span>Tambah Tamu Pertama</span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {filteredGuests.map((guest) => {
+              const tagMeta = TAG_META[guest.tag];
+              const hasWa = normalizeIndonesianWaNumber(guest.phone).length >= 9;
+
+              return (
+                <article
+                  key={guest.id}
+                  className="flex flex-col justify-between rounded-[24px] border border-brand-primary/10 bg-surface-card p-5 shadow-[0_12px_28px_-22px_rgba(16,27,48,0.2)] transition-[border-color,box-shadow] hover:border-brand-accent/45"
+                >
+                  <div className="space-y-3">
+                    {/* Top row: Tag + Side + Sent status */}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                            tagMeta.badgeClass,
+                          )}
+                        >
+                          {tagMeta.label}
+                        </span>
+                        <span className="rounded-full border border-brand-primary/12 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+                          {sideLabel(guest.side)}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleToggleSent(guest.id)}
+                        title="Klik untuk ubah status kirim"
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
+                          guest.sent
+                            ? "bg-[#EAF6F5] text-[#0B6E64]"
+                            : "bg-brand-tint text-ink-muted hover:text-brand-primary",
+                        )}
+                      >
+                        {guest.sent ? (
+                          <>
+                            <CheckCircle2 className="h-3 w-3" />
+                            <span>Terkirim</span>
+                          </>
+                        ) : (
+                          <span>Belum dikirim</span>
+                        )}
+                      </button>
+                    </div>
+
+                    {/* Guest Name & Meta */}
+                    <div>
+                      <h2 className="font-serif text-xl font-semibold text-brand-primary">
+                        {guest.name}
+                      </h2>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-secondary tabular-nums">
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="h-3.5 w-3.5 text-ink-muted" />
+                          {guest.pax} pax
+                        </span>
+                        {guest.phone ? (
+                          <span>{guest.phone}</span>
+                        ) : (
+                          <span className="text-ink-muted">No. WA belum diisi</span>
+                        )}
+                      </div>
+                      {guest.note && (
+                        <p className="mt-2 text-xs text-ink-secondary">
+                          {guest.note}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Bottom Actions: 1-Click Send WA + Copy + Edit + Delete */}
+                  <div className="mt-4 space-y-2 border-t border-brand-primary/10 pt-3.5">
+                    <div className="flex items-center gap-2">
+                      {hasWa ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSendWa(guest)}
+                          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#0E8A7D] px-4 text-xs font-semibold text-white transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+                        >
+                          <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>{guest.sent ? "Kirim Ulang WA" : "Kirim WA"}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyMessage(guest)}
+                          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full bg-brand-primary px-4 text-xs font-semibold text-white transition hover:bg-brand-primary-soft"
+                        >
+                          {copiedId === guest.id ? (
+                            <>
+                              <Check className="h-4 w-4 text-brand-accent-light" />
+                              <span>Tersalin</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-4 w-4" />
+                              <span>Salin Pesan</span>
+                            </>
+                          )}
+                        </button>
+                      )}
+
+                      {hasWa && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyMessage(guest)}
+                          aria-label={`Salin pesan untuk ${guest.name}`}
+                          title="Salin teks undangan"
+                          className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-secondary transition hover:border-brand-accent hover:text-brand-primary"
+                        >
+                          {copiedId === guest.id ? (
+                            <Check className="h-4 w-4 text-[#0B6E64]" />
+                          ) : (
+                            <Copy className="h-4 w-4" />
+                          )}
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => openEditDrawer(guest)}
+                        aria-label={`Edit tamu ${guest.name}`}
+                        className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-secondary transition hover:border-brand-accent hover:text-brand-primary"
+                      >
+                        <PencilLine className="h-4 w-4" />
+                      </button>
+
+                      {confirmDeleteId === guest.id ? (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteGuest(guest)}
+                          className="inline-flex min-h-[42px] shrink-0 items-center rounded-full bg-[#BE123C] px-3 text-[11px] font-semibold text-white"
+                        >
+                          Hapus?
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(guest.id)}
+                          aria-label={`Hapus tamu ${guest.name}`}
+                          className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-muted transition hover:border-rose-200 hover:bg-rose-50 hover:text-[#BE123C]"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Slide-Over Drawer: Add / Edit Guest */}
+      <AnimatePresence>
+        {drawerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setDrawerOpen(false)}
+            className="fixed inset-0 z-[70] flex justify-end bg-[#101B30]/45 backdrop-blur-sm"
+          >
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="guest-drawer-title"
+              initial={{ x: "100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "100%" }}
+              transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex h-full w-full max-w-md flex-col justify-between overflow-y-auto border-l border-brand-border-accent bg-surface-card p-6 shadow-2xl"
+            >
+              <div className="space-y-5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-xs font-semibold text-brand-accent-dark">
+                      {editingId ? "Edit Tamu" : "Tamu Baru"}
+                    </p>
+                    <h2
+                      id="guest-drawer-title"
+                      className="font-serif text-2xl font-semibold text-brand-primary"
+                    >
+                      {editingId ? formName || "Edit Undangan" : "Tambah ke Daftar Undangan"}
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerOpen(false)}
+                    aria-label="Tutup form tamu"
+                    className="inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-secondary hover:bg-brand-tint hover:text-brand-primary"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <form
+                  id="invitation-guest-form"
+                  onSubmit={handleSubmitGuest}
+                  className="space-y-4"
+                >
+                  <div>
+                    <label
+                      htmlFor="inv-guest-name"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Nama Tamu
+                    </label>
+                    <input
+                      id="inv-guest-name"
+                      type="text"
+                      required
+                      maxLength={120}
+                      value={formName}
+                      onChange={(e) => setFormName(e.target.value)}
+                      placeholder="Mis. Budi Santoso & Pasangan"
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 px-4 text-sm text-ink-primary focus:border-brand-accent focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="inv-guest-phone"
+                      className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                    >
+                      Nomor WhatsApp
+                    </label>
+                    <input
+                      id="inv-guest-phone"
+                      type="tel"
+                      maxLength={24}
+                      value={formPhone}
+                      onChange={(e) => setFormPhone(e.target.value)}
+                      placeholder="0812-3456-7890 (otomatis ke +62)"
+                      className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 px-4 text-sm text-ink-primary tabular-nums focus:border-brand-accent focus:bg-white focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Tag Hubungan */}
+                  <div>
+                    <span className="mb-1.5 block text-xs font-semibold text-brand-primary">
+                      Tag Tamu
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {TAG_LIST.map((t) => {
+                        const active = formTag === t;
+                        return (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setFormTag(t)}
+                            className={cn(
+                              "min-h-[42px] rounded-2xl border px-3 text-xs font-semibold transition",
+                              active
+                                ? TAG_META[t].activeClass
+                                : "border-brand-primary/15 bg-white text-ink-secondary hover:border-brand-accent",
+                            )}
+                          >
+                            {TAG_META[t].label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Dari Pihak Pasangan A / Pasangan B / Bersama */}
+                  <div>
+                    <span className="mb-1.5 block text-xs font-semibold text-brand-primary">
+                      Undangan Dari
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(
+                        [
+                          { value: "partner_a", label: partnerAName },
+                          { value: "partner_b", label: partnerBName },
+                          { value: "joint", label: "Bersama" },
+                        ] as const
+                      ).map((opt) => {
+                        const active = formSide === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setFormSide(opt.value)}
+                            className={cn(
+                              "min-h-[42px] truncate rounded-2xl border px-2.5 text-xs font-semibold transition",
+                              active
+                                ? "border-brand-primary bg-brand-primary text-white"
+                                : "border-brand-primary/15 bg-white text-ink-secondary hover:border-brand-accent",
+                            )}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor="inv-guest-pax"
+                        className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                      >
+                        Jumlah Orang (Pax)
+                      </label>
+                      <input
+                        id="inv-guest-pax"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={formPax}
+                        onChange={(e) =>
+                          setFormPax(Math.max(1, Number(e.target.value) || 1))
+                        }
+                        className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 px-4 text-sm font-semibold text-brand-primary tabular-nums focus:border-brand-accent focus:bg-white focus:outline-none"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="inv-guest-note"
+                        className="mb-1.5 block text-xs font-semibold text-brand-primary"
+                      >
+                        Catatan (Opsional)
+                      </label>
+                      <input
+                        id="inv-guest-note"
+                        type="text"
+                        maxLength={120}
+                        value={formNote}
+                        onChange={(e) => setFormNote(e.target.value)}
+                        placeholder="Teman kuliah / kantor"
+                        className="min-h-[46px] w-full rounded-2xl border border-brand-primary/15 bg-canvas/70 px-3.5 text-sm text-ink-primary focus:border-brand-accent focus:bg-white focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {formError && (
+                    <p
+                      role="alert"
+                      className="rounded-2xl border border-[#BE123C]/25 bg-[#FFF1F2] px-4 py-3 text-xs font-semibold text-[#BE123C]"
+                    >
+                      {formError}
+                    </p>
+                  )}
+                </form>
+              </div>
+
+              <div className="mt-6 flex items-center gap-2.5 border-t border-brand-primary/10 pt-4">
+                <button
+                  type="button"
+                  onClick={() => setDrawerOpen(false)}
+                  className="inline-flex min-h-[46px] flex-1 items-center justify-center rounded-full border border-brand-primary/15 px-4 text-xs font-semibold text-ink-secondary hover:text-brand-primary"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  form="invitation-guest-form"
+                  className="inline-flex min-h-[46px] flex-[1.6] items-center justify-center gap-1.5 rounded-full bg-brand-primary px-5 text-xs font-semibold text-white shadow-sm transition hover:bg-brand-primary-soft"
+                >
+                  <Send className="h-3.5 w-3.5 text-brand-accent-light" />
+                  <span>{editingId ? "Simpan Perubahan" : "Simpan Tamu"}</span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

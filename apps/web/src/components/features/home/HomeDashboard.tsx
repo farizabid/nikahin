@@ -396,7 +396,7 @@ export function HomeDashboard() {
                               : "text-ink-secondary",
                           )}
                         >
-                          Sisa Pagu: {formatIDR(cat.remainingAmount)}
+                          Sisa Budget: {formatIDR(cat.remainingAmount)}
                         </span>
                       </div>
                     </div>
@@ -405,7 +405,7 @@ export function HomeDashboard() {
               </div>
 
               <p className="mt-5 text-xs text-ink-secondary">
-                Sisa pagu tersedia:{" "}
+                Sisa budget tersedia:{" "}
                 <strong className="font-semibold text-brand-primary tabular-nums">
                   {formatCompactIDR(budgetSummary.totalRemaining)}
                 </strong>{" "}

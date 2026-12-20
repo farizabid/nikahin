@@ -1475,9 +1475,11 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
 
       if (modeRef.current === "authenticated" && weddingIdRef.current) {
         const activeWeddingId = weddingIdRef.current;
+        const primaryCategory =
+          validated.data.category.split(",")[0]?.trim() ??
+          validated.data.category;
         const matchedCat = snapshotRef.current.budgetCategories.find(
-          (c) =>
-            c.name.toLowerCase() === validated.data.category.toLowerCase(),
+          (c) => c.name.toLowerCase() === primaryCategory.toLowerCase(),
         );
         const validCategoryId =
           matchedCat && UUID_REGEX.test(matchedCat.id) ? matchedCat.id : null;
@@ -1599,9 +1601,11 @@ export function GuestWorkspaceProvider({ children }: { children: ReactNode }) {
         UUID_REGEX.test(vendorId)
       ) {
         const activeWeddingId = weddingIdRef.current;
+        const primaryCategory =
+          validated.data.category.split(",")[0]?.trim() ??
+          validated.data.category;
         const matchedCat = snapshotRef.current.budgetCategories.find(
-          (c) =>
-            c.name.toLowerCase() === validated.data.category.toLowerCase(),
+          (c) => c.name.toLowerCase() === primaryCategory.toLowerCase(),
         );
         const validCategoryId =
           matchedCat && UUID_REGEX.test(matchedCat.id) ? matchedCat.id : null;

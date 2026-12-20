@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  ArrowRight,
   Check,
   CheckCircle2,
   Copy,
@@ -11,6 +13,7 @@ import {
   LogOut,
   Mail,
   MessageCircle,
+  Palette,
   RefreshCw,
   X,
 } from "lucide-react";
@@ -309,6 +312,28 @@ export function CoupleInviteModal({
 
             {/* Body */}
             <div className="space-y-4 p-6">
+              {/* Quick Link to Konsep & Tema Acara inside Account Panel */}
+              <Link
+                href="/konsep"
+                onClick={onClose}
+                className="flex min-h-[54px] items-center justify-between gap-3 rounded-2xl border border-brand-primary/12 bg-canvas/80 px-4 py-3 transition-colors hover:border-brand-accent hover:bg-brand-accent-tint/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand-primary text-brand-accent-light">
+                    <Palette className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-brand-primary">
+                      Konsep &amp; Tema Acara
+                    </p>
+                    <p className="truncate text-[11px] text-ink-secondary">
+                      {snapshot.concept.themeTitle || "Atur palet warna, tema, & prioritas"}
+                    </p>
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+              </Link>
+
               {mode === "authenticated" && weddingId ? (
                 <>
                   {/* Synced Account Status */}

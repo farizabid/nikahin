@@ -133,7 +133,7 @@ export type VendorSurveyMedia = z.infer<typeof VendorSurveyMediaSchema>;
 export const VendorSummarySchema = z.object({
   id: z.string().trim().min(1).max(128),
   name: z.string().trim().min(1, "Nama vendor wajib diisi").max(120),
-  category: z.string().trim().min(1, "Kategori vendor wajib diisi").max(80),
+  category: z.string().trim().min(1, "Kategori vendor wajib diisi").max(200),
   city: z.string().trim().max(80),
   contact: z.string().trim().max(160).optional(),
   surveyScheduledAt: z.string().trim().max(40).nullable().optional(),
