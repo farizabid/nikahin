@@ -80,6 +80,7 @@ export interface RemoteAiMessage {
 
 export type InvitationTag = "teman" | "keluarga" | "tetangga" | "vip";
 export type InvitationSide = "partner_a" | "partner_b" | "joint";
+export type InvitationRsvpStatus = "pending" | "hadir" | "tidak_hadir";
 
 export interface RemoteInvitationGuest {
   id: string;
@@ -90,6 +91,8 @@ export interface RemoteInvitationGuest {
   pax: number;
   sent: boolean;
   sentAt: string | null;
+  rsvpStatus?: InvitationRsvpStatus;
+  rsvpAt?: string | null;
   note: string;
 }
 
@@ -590,6 +593,7 @@ export async function updateRemoteInvitation(
     side: InvitationSide;
     pax: number;
     sent: boolean;
+    rsvpStatus: InvitationRsvpStatus;
     note: string;
   }>,
 ): Promise<{ invitation: RemoteInvitationGuest }> {

@@ -33,6 +33,7 @@ import {
   createRemoteInvitations,
   deleteRemoteInvitation,
   updateRemoteInvitation,
+  type InvitationRsvpStatus,
   type InvitationSide,
   type InvitationTag,
   type RemoteInvitationGuest,
@@ -41,8 +42,30 @@ import { cn, createLocalId, formatIndoDate } from "@/lib/utils";
 
 type GuestTag = InvitationTag;
 type GuestSide = InvitationSide;
+type RsvpStatus = InvitationRsvpStatus;
 type SentFilter = "all" | "unsent" | "sent";
 type WeddingInvitationGuest = RemoteInvitationGuest;
+
+const RSVP_META: Record<
+  RsvpStatus,
+  { label: string; badgeClass: string; next: RsvpStatus }
+> = {
+  pending: {
+    label: "Menunggu",
+    badgeClass: "bg-brand-tint text-ink-muted hover:text-brand-primary",
+    next: "hadir",
+  },
+  hadir: {
+    label: "Hadir",
+    badgeClass: "bg-[#EAF6F5] text-[#0B6E64]",
+    next: "tidak_hadir",
+  },
+  tidak_hadir: {
+    label: "Tidak Hadir",
+    badgeClass: "bg-[#FFF1F2] text-[#BE123C]",
+    next: "pending",
+  },
+};
 
 interface InvitationStoreData {
   guests: WeddingInvitationGuest[];
@@ -99,6 +122,7 @@ function normalizeIndonesianWaNumber(raw: string): string {
 function buildPersonalizedMessage(
   template: string,
   params: {
+    guestId?: string;
     guestName: string;
     coupleLabel: string;
     dateLabel: string;
@@ -106,7 +130,11 @@ function buildPersonalizedMessage(
     invitationUrl: string;
   },
 ): string {
-  const cleanLink = params.invitationUrl.trim();
+  let cleanLink = params.invitationUrl.trim();
+  if (cleanLink && params.guestId) {
+    const sep = cleanLink.includes("?") ? "&" : "?";
+    cleanLink = `${cleanLink}${sep}guest=${encodeURIComponent(params.guestId)}&to=${encodeURIComponent(params.guestName)}`;
+  }
   const linkLine = cleanLink ? `💌 Undangan digital: ${cleanLink}\n` : "";
   return template
     .replaceAll("{nama_tamu}", params.guestName)
@@ -350,12 +378,19 @@ export default function UndanganPage() {
   const stats = useMemo(() => {
     let totalPax = 0;
     let sentCount = 0;
+    let attendingGuests = 0;
+    let attendingPax = 0;
     let partnerACount = 0;
     let partnerBCount = 0;
     let jointCount = 0;
     for (const g of guests) {
-      totalPax += Math.max(1, g.pax || 1);
+      const pax = Math.max(1, g.pax || 1);
+      totalPax += pax;
       if (g.sent) sentCount += 1;
+      if (g.rsvpStatus === "hadir") {
+        attendingGuests += 1;
+        attendingPax += pax;
+      }
       if (g.side === "partner_a") partnerACount += 1;
       else if (g.side === "partner_b") partnerBCount += 1;
       else jointCount += 1;
@@ -365,6 +400,8 @@ export default function UndanganPage() {
       totalPax,
       sentCount,
       unsentCount: guests.length - sentCount,
+      attendingGuests,
+      attendingPax,
       partnerACount,
       partnerBCount,
       jointCount,
@@ -599,6 +636,7 @@ export default function UndanganPage() {
       return;
     }
     const text = buildPersonalizedMessage(template, {
+      guestId: guest.id,
       guestName: guest.name,
       coupleLabel,
       dateLabel,
@@ -625,6 +663,7 @@ export default function UndanganPage() {
 
   const handleCopyMessage = async (guest: WeddingInvitationGuest) => {
     const text = buildPersonalizedMessage(template, {
+      guestId: guest.id,
       guestName: guest.name,
       coupleLabel,
       dateLabel,
@@ -638,6 +677,27 @@ export default function UndanganPage() {
       setFeedback(`Pesan undangan untuk ${guest.name} disalin.`);
     } catch {
       setFeedback("Gagal menyalin pesan ke clipboard.");
+    }
+  };
+
+  const handleCycleRsvp = (guest: WeddingInvitationGuest) => {
+    const current: RsvpStatus = guest.rsvpStatus ?? "pending";
+    const nextStatus = RSVP_META[current].next;
+    setGuests((prev) =>
+      prev.map((g) =>
+        g.id === guest.id
+          ? {
+              ...g,
+              rsvpStatus: nextStatus,
+              rsvpAt: nextStatus === "pending" ? null : new Date().toISOString(),
+            }
+          : g,
+      ),
+    );
+    if (isAuthenticated && weddingId && !guest.id.startsWith("inv_")) {
+      void updateRemoteInvitation(weddingId, guest.id, {
+        rsvpStatus: nextStatus,
+      }).catch(() => {});
     }
   };
 
@@ -691,9 +751,9 @@ export default function UndanganPage() {
               <strong className="text-ink-primary">{stats.totalPax} pax</strong>{" "}
               ·{" "}
               <strong className="text-[#0B6E64]">
-                {stats.sentCount} terkirim
+                {stats.attendingGuests} hadir ({stats.attendingPax} pax)
               </strong>{" "}
-              · {stats.unsentCount} belum
+              · {stats.sentCount} terkirim
             </span>
           </div>
 
@@ -1268,159 +1328,175 @@ export default function UndanganPage() {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {filteredGuests.map((guest) => {
-              const tagMeta = TAG_META[guest.tag];
-              const hasWa = normalizeIndonesianWaNumber(guest.phone).length >= 9;
+          <div className="overflow-hidden rounded-[22px] border border-brand-primary/12 bg-surface-card shadow-[0_12px_28px_-22px_rgba(16,27,48,0.18)]">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[860px] border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-brand-primary/12 bg-canvas/90 text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                    <th className="w-10 px-3 py-3 text-center">#</th>
+                    <th className="px-3 py-3">Nama Tamu</th>
+                    <th className="w-24 px-3 py-3">Tag</th>
+                    <th className="w-32 px-3 py-3">Dari</th>
+                    <th className="w-14 px-3 py-3 text-center">Pax</th>
+                    <th className="w-32 px-3 py-3">No. WA</th>
+                    <th className="w-28 px-3 py-3">Kirim</th>
+                    <th className="w-32 px-3 py-3">Kehadiran</th>
+                    <th className="w-40 px-3 py-3 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-brand-primary/[0.07]">
+                  {filteredGuests.map((guest, idx) => {
+                    const tagMeta = TAG_META[guest.tag];
+                    const rsvpMeta = RSVP_META[guest.rsvpStatus ?? "pending"];
+                    const hasWa =
+                      normalizeIndonesianWaNumber(guest.phone).length >= 9;
 
-              return (
-                <article
-                  key={guest.id}
-                  className="flex flex-col justify-between rounded-[24px] border border-brand-primary/10 bg-surface-card p-5 shadow-[0_12px_28px_-22px_rgba(16,27,48,0.2)] transition-[border-color,box-shadow] hover:border-brand-accent/45"
-                >
-                  <div className="space-y-3">
-                    {/* Top row: Tag + Side + Sent status */}
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={cn(
-                            "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
-                            tagMeta.badgeClass,
+                    return (
+                      <tr
+                        key={guest.id}
+                        className="transition-colors hover:bg-brand-tint/45"
+                      >
+                        <td className="px-3 py-2.5 text-center font-medium text-ink-muted tabular-nums">
+                          {idx + 1}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="font-semibold text-brand-primary">
+                            {guest.name}
+                          </div>
+                          {guest.note && (
+                            <div className="mt-0.5 text-[11px] text-ink-muted">
+                              {guest.note}
+                            </div>
                           )}
-                        >
-                          {tagMeta.label}
-                        </span>
-                        <span className="rounded-full border border-brand-primary/12 bg-canvas px-2.5 py-0.5 text-[11px] font-medium text-ink-secondary">
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span
+                            className={cn(
+                              "inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap",
+                              tagMeta.badgeClass,
+                            )}
+                          >
+                            {tagMeta.label}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-ink-secondary whitespace-nowrap">
                           {sideLabel(guest.side)}
-                        </span>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSent(guest.id)}
-                        title="Klik untuk ubah status kirim"
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
-                          guest.sent
-                            ? "bg-[#EAF6F5] text-[#0B6E64]"
-                            : "bg-brand-tint text-ink-muted hover:text-brand-primary",
-                        )}
-                      >
-                        {guest.sent ? (
-                          <>
-                            <CheckCircle2 className="h-3 w-3" />
-                            <span>Terkirim</span>
-                          </>
-                        ) : (
-                          <span>Belum dikirim</span>
-                        )}
-                      </button>
-                    </div>
-
-                    {/* Guest Name & Meta */}
-                    <div>
-                      <h2 className="font-serif text-xl font-semibold text-brand-primary">
-                        {guest.name}
-                      </h2>
-                      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ink-secondary tabular-nums">
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5 text-ink-muted" />
-                          {guest.pax} pax
-                        </span>
-                        {guest.phone ? (
-                          <span>{guest.phone}</span>
-                        ) : (
-                          <span className="text-ink-muted">No. WA belum diisi</span>
-                        )}
-                      </div>
-                      {guest.note && (
-                        <p className="mt-2 text-xs text-ink-secondary">
-                          {guest.note}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Bottom Actions: 1-Click Send WA + Copy + Edit + Delete */}
-                  <div className="mt-4 space-y-2 border-t border-brand-primary/10 pt-3.5">
-                    <div className="flex items-center gap-2">
-                      {hasWa ? (
-                        <button
-                          type="button"
-                          onClick={() => handleSendWa(guest)}
-                          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full bg-[#0E8A7D] px-4 text-xs font-semibold text-white transition hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-accent"
-                        >
-                          <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                          <span>{guest.sent ? "Kirim Ulang WA" : "Kirim WA"}</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyMessage(guest)}
-                          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-full bg-brand-primary px-4 text-xs font-semibold text-white transition hover:bg-brand-primary-soft"
-                        >
-                          {copiedId === guest.id ? (
-                            <>
-                              <Check className="h-4 w-4 text-brand-accent-light" />
-                              <span>Tersalin</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-4 w-4" />
-                              <span>Salin Pesan</span>
-                            </>
+                        </td>
+                        <td className="px-3 py-2.5 text-center font-semibold text-brand-primary tabular-nums">
+                          {guest.pax}
+                        </td>
+                        <td className="px-3 py-2.5 text-ink-secondary tabular-nums whitespace-nowrap">
+                          {guest.phone || (
+                            <span className="text-ink-muted">—</span>
                           )}
-                        </button>
-                      )}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSent(guest.id)}
+                            title="Klik untuk ubah status kirim"
+                            className={cn(
+                              "inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
+                              guest.sent
+                                ? "bg-[#EAF6F5] text-[#0B6E64]"
+                                : "bg-brand-tint text-ink-muted hover:text-brand-primary",
+                            )}
+                          >
+                            {guest.sent ? (
+                              <>
+                                <CheckCircle2 className="h-3 w-3" />
+                                <span>Terkirim</span>
+                              </>
+                            ) : (
+                              <span>Belum</span>
+                            )}
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleCycleRsvp(guest)}
+                            title="Klik untuk ubah konfirmasi kehadiran (otomatis terupdate dari undangan digital)"
+                            className={cn(
+                              "inline-flex min-h-[30px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition",
+                              rsvpMeta.badgeClass,
+                            )}
+                          >
+                            {guest.rsvpStatus === "hadir" && (
+                              <Check className="h-3 w-3" />
+                            )}
+                            <span>{rsvpMeta.label}</span>
+                          </button>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {hasWa ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSendWa(guest)}
+                                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full bg-[#0E8A7D] px-3 text-[11px] font-semibold text-white transition hover:opacity-95"
+                              >
+                                <MessageCircle
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>WA</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyMessage(guest)}
+                                className="inline-flex min-h-[34px] items-center gap-1 whitespace-nowrap rounded-full border border-brand-primary/15 bg-white px-3 text-[11px] font-semibold text-brand-primary transition hover:border-brand-accent"
+                              >
+                                {copiedId === guest.id ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5 text-[#0B6E64]" />
+                                    <span>Tersalin</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5" />
+                                    <span>Salin</span>
+                                  </>
+                                )}
+                              </button>
+                            )}
 
-                      {hasWa && (
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyMessage(guest)}
-                          aria-label={`Salin pesan untuk ${guest.name}`}
-                          title="Salin teks undangan"
-                          className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-secondary transition hover:border-brand-accent hover:text-brand-primary"
-                        >
-                          {copiedId === guest.id ? (
-                            <Check className="h-4 w-4 text-[#0B6E64]" />
-                          ) : (
-                            <Copy className="h-4 w-4" />
-                          )}
-                        </button>
-                      )}
+                            <button
+                              type="button"
+                              onClick={() => openEditDrawer(guest)}
+                              aria-label={`Edit tamu ${guest.name}`}
+                              className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-secondary transition hover:border-brand-accent hover:text-brand-primary"
+                            >
+                              <PencilLine className="h-3.5 w-3.5" />
+                            </button>
 
-                      <button
-                        type="button"
-                        onClick={() => openEditDrawer(guest)}
-                        aria-label={`Edit tamu ${guest.name}`}
-                        className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-secondary transition hover:border-brand-accent hover:text-brand-primary"
-                      >
-                        <PencilLine className="h-4 w-4" />
-                      </button>
-
-                      {confirmDeleteId === guest.id ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteGuest(guest)}
-                          className="inline-flex min-h-[42px] shrink-0 items-center rounded-full bg-[#BE123C] px-3 text-[11px] font-semibold text-white"
-                        >
-                          Hapus?
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(guest.id)}
-                          aria-label={`Hapus tamu ${guest.name}`}
-                          className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-muted transition hover:border-rose-200 hover:bg-rose-50 hover:text-[#BE123C]"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+                            {confirmDeleteId === guest.id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteGuest(guest)}
+                                className="inline-flex min-h-[34px] shrink-0 items-center rounded-full bg-[#BE123C] px-2.5 text-[11px] font-semibold text-white"
+                              >
+                                Hapus?
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(guest.id)}
+                                aria-label={`Hapus tamu ${guest.name}`}
+                                className="inline-flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border border-brand-primary/12 text-ink-muted transition hover:border-rose-200 hover:bg-rose-50 hover:text-[#BE123C]"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </section>

@@ -317,6 +317,8 @@ export const weddingInvitations = pgTable(
     pax: smallint("pax").notNull().default(1),
     sent: boolean("sent").notNull().default(false),
     sentAt: timestamp("sent_at", { withTimezone: true }),
+    rsvpStatus: varchar("rsvp_status", { length: 24 }).notNull().default("pending"),
+    rsvpAt: timestamp("rsvp_at", { withTimezone: true }),
     note: varchar("note", { length: 200 }).notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },

@@ -134,11 +134,17 @@ const UpdateInvitationBodySchema = z
     side: z.enum(["partner_a", "partner_b", "joint"]).optional(),
     pax: z.number().int().min(1).max(50).optional(),
     sent: z.boolean().optional(),
+    rsvpStatus: z.enum(["pending", "hadir", "tidak_hadir"]).optional(),
     note: z.string().trim().max(200).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "Minimal satu field harus diubah",
   });
+
+const PublicRsvpBodySchema = z.object({
+  status: z.enum(["hadir", "tidak_hadir"]),
+  pax: z.number().int().min(1).max(50).optional(),
+});
 
 const CreateWeddingBodySchema = z.object({
   partnerAName: z.string().trim().min(1).max(120),
@@ -1726,6 +1732,10 @@ weddingRoutes.patch("/invitations/:invId", async (c) => {
     updateSet.sent = data.sent;
     updateSet.sentAt = data.sent ? new Date() : null;
   }
+  if (data.rsvpStatus !== undefined) {
+    updateSet.rsvpStatus = data.rsvpStatus;
+    updateSet.rsvpAt = data.rsvpStatus === "pending" ? null : new Date();
+  }
 
   const [updated] = await db
     .update(weddingInvitations)
@@ -1769,6 +1779,40 @@ weddingRoutes.delete("/invitations/:invId", async (c) => {
   }
 
   return c.json({ ok: true });
+});
+
+// Public RSVP endpoint for digital wedding invitation integration (no auth; scoped strictly to valid invitation UUID)
+apiApp.post("/public/rsvp/:invId", guestChatRateLimit, async (c) => {
+  const invId = c.req.param("invId");
+  if (!invId || !isValidUuid(invId)) {
+    return c.json({ error: "ID undangan tidak valid" }, 400);
+  }
+
+  const parsed = await parseJsonBody(c, PublicRsvpBodySchema);
+  if (!parsed.ok) return parsed.response;
+
+  const db = getDb();
+  const [updated] = await db
+    .update(weddingInvitations)
+    .set({
+      rsvpStatus: parsed.data.status,
+      rsvpAt: new Date(),
+      ...(parsed.data.pax !== undefined ? { pax: parsed.data.pax } : {}),
+    })
+    .where(eq(weddingInvitations.id, invId))
+    .returning({
+      id: weddingInvitations.id,
+      name: weddingInvitations.name,
+      pax: weddingInvitations.pax,
+      rsvpStatus: weddingInvitations.rsvpStatus,
+      rsvpAt: weddingInvitations.rsvpAt,
+    });
+
+  if (!updated) {
+    return c.json({ error: "Tamu undangan tidak ditemukan" }, 404);
+  }
+
+  return c.json({ ok: true, invitation: updated });
 });
 
 // 13. Private R2 Uploads (presign PUT & GET)
